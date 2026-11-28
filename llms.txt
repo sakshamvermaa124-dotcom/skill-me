@@ -30,7 +30,7 @@ Each track has its own page with the weekly milestones, the project built, and a
 - [Java Spring Boot internship](https://www.skill-me-intern.in/internships/java-spring-boot): Java 17 · Spring Boot · Maven. Project: BankPulse: Enterprise Banking & Transaction Management System.
 - [C++ and DSA internship](https://www.skill-me-intern.in/internships/cpp-dsa): C++20 · DSA · Problem Solving. Project: AlgoCore: A Command-Line Data Toolkit.
 - [DevOps internship](https://www.skill-me-intern.in/internships/devops): Docker · GitHub Actions · CI/CD. Project: DevDeploy: Automated Multi-Stage Docker & CI/CD Pipeline Hub.
-- [Cloud and AWS internship](https://www.skill-me-intern.in/internships/cloud-aws): AWS · Serverless · Storage. Project: CloudFolio: Serverless Portfolio Site with Contact Form.
+- [AWS Cloud internship](https://www.skill-me-intern.in/internships/cloud-aws): AWS · Serverless · Storage. Project: CloudFolio: Serverless Portfolio Site with Contact Form.
 - [Flutter App Development internship](https://www.skill-me-intern.in/internships/flutter-app-development): Dart · Flutter · Cross-Platform. Project: FitPulse: Modern Mobile Fitness & Workout Companion.
 - [Cybersecurity internship](https://www.skill-me-intern.in/internships/cybersecurity): Web Security · Python · OWASP. Project: PassGuard: Password Strength & Breach Checker.
 - [SQL and Databases internship](https://www.skill-me-intern.in/internships/sql-databases): SQL · PostgreSQL · Data Modeling. Project: ShelfWise: Library Management Database.
@@ -38,6 +38,10 @@ Each track has its own page with the weekly milestones, the project built, and a
 - [AI Product Management internship](https://www.skill-me-intern.in/internships/ai-product-management): PRDs · AI Evals · Roadmapping. Project: SmartRecap: AI Meeting Notes Feature.
 - [Forward Deployed Engineer internship](https://www.skill-me-intern.in/internships/forward-deployed-engineer): API Integration · Client Tools · Docs. Project: ClientBridge: Third-Party API Integration Dashboard.
 - [Software Testing and QA internship](https://www.skill-me-intern.in/internships/software-testing-qa): Test Automation · Selenium · Bug Reports. Project: QuestGuard: Test Plan, Bugs and Automation Suite for a Real App.
+
+### Guides
+
+- [How to get an AWS internship in 2026: a students' guide](https://www.skill-me-intern.in/guides/how-to-get-an-aws-internship): How students get an AWS internship in 2026: the skills to learn, 3 projects to build, certifications, where to apply and interview questions.
 <!-- END internship pages -->
 ## Key Differentiators & Value Proposition
 

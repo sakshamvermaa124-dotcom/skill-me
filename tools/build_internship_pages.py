@@ -25,9 +25,12 @@ import re
 import sys
 from datetime import date
 
+from internship_guides import GUIDES
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = 'https://www.skill-me-intern.in'
 OUT_DIR = os.path.join(ROOT, 'internships')
+GUIDE_DIR = os.path.join(ROOT, 'guides')
 CURRICULUM = os.path.join(ROOT, 'backend', 'services', 'curriculum.json')
 
 STIPEND = 'up to $100 a month'
@@ -39,26 +42,26 @@ REVIEWERS = 'Walmart, Google and LinkedIn'
 # quiz key (the ?domain= value the homepage cards use), curriculum key, card label, keyword noun
 # used in titles/headings, URL slug, tech stack line.
 TRACKS = [
-    ('webdev', 'web-dev', 'Full Stack Engineer', 'Full Stack Web Development', 'full-stack-web-development', 'HTML5 · CSS3 · JavaScript'),
-    ('python', 'python', 'Python Engineering', 'Python', 'python', 'Python 3 · OOP · APIs'),
-    ('react', 'react', 'Frontend Engineer', 'React Frontend', 'react-frontend', 'React 18 · Next.js · TypeScript'),
-    ('node', 'node', 'Backend Engineer', 'Node.js Backend', 'nodejs-backend', 'Node · Express · REST APIs'),
+    ('webdev', 'web-dev', 'Full Stack Web Development', 'Full Stack Web Development', 'full-stack-web-development', 'HTML5 · CSS3 · JavaScript'),
+    ('python', 'python', 'Python Development', 'Python', 'python', 'Python 3 · OOP · APIs'),
+    ('react', 'react', 'React Frontend', 'React Frontend', 'react-frontend', 'React 18 · Next.js · TypeScript'),
+    ('node', 'node', 'Node.js Backend', 'Node.js Backend', 'nodejs-backend', 'Node · Express · REST APIs'),
     ('ai-engineer', 'ai-engineer', 'AI Engineer', 'AI Engineer', 'ai-engineer', 'LLM APIs · RAG · Agents'),
     ('genai', 'genai', 'Generative AI', 'Generative AI', 'generative-ai', 'LLM APIs · Prompting · RAG'),
     ('ml', 'ml', 'Machine Learning', 'Machine Learning', 'machine-learning', 'PyTorch · Scikit-Learn · Pandas'),
     ('datascience', 'data-science', 'Data Science', 'Data Science', 'data-science', 'Python · SQL · Data Viz'),
-    ('sde', 'sde', 'SDE / SWE', 'Software Engineering (SDE)', 'software-engineering', 'Data Structures · System Design · Testing'),
-    ('java', 'java', 'Java / Spring Boot', 'Java Spring Boot', 'java-spring-boot', 'Java 17 · Spring Boot · Maven'),
-    ('cpp', 'cpp', 'C++ / Algorithms', 'C++ and DSA', 'cpp-dsa', 'C++20 · DSA · Problem Solving'),
+    ('sde', 'sde', 'Software Engineering (SDE)', 'Software Engineering (SDE)', 'software-engineering', 'Data Structures · System Design · Testing'),
+    ('java', 'java', 'Java Spring Boot', 'Java Spring Boot', 'java-spring-boot', 'Java 17 · Spring Boot · Maven'),
+    ('cpp', 'cpp', 'C++ and DSA', 'C++ and DSA', 'cpp-dsa', 'C++20 · DSA · Problem Solving'),
     ('devops', 'devops', 'DevOps / CI-CD', 'DevOps', 'devops', 'Docker · GitHub Actions · CI/CD'),
-    ('cloud', 'cloud', 'Cloud / AWS', 'Cloud and AWS', 'cloud-aws', 'AWS · Serverless · Storage'),
-    ('flutter', 'flutter', 'App Developer', 'Flutter App Development', 'flutter-app-development', 'Dart · Flutter · Cross-Platform'),
+    ('cloud', 'cloud', 'AWS Cloud', 'AWS Cloud', 'cloud-aws', 'AWS · Serverless · Storage'),
+    ('flutter', 'flutter', 'Flutter App Development', 'Flutter App Development', 'flutter-app-development', 'Dart · Flutter · Cross-Platform'),
     ('cyber', 'cyber', 'Cybersecurity', 'Cybersecurity', 'cybersecurity', 'Web Security · Python · OWASP'),
     ('sql', 'sql', 'SQL / Databases', 'SQL and Databases', 'sql-databases', 'SQL · PostgreSQL · Data Modeling'),
     ('uiux', 'uiux', 'UI/UX Design', 'UI/UX Design', 'ui-ux-design', 'Figma · Research · Prototyping'),
     ('ai-pm', 'ai-pm', 'AI Product Management', 'AI Product Management', 'ai-product-management', 'PRDs · AI Evals · Roadmapping'),
     ('fde', 'fde', 'Forward Deployed Engineer', 'Forward Deployed Engineer', 'forward-deployed-engineer', 'API Integration · Client Tools · Docs'),
-    ('qa', 'qa', 'Software Quality', 'Software Testing and QA', 'software-testing-qa', 'Test Automation · Selenium · Bug Reports'),
+    ('qa', 'qa', 'Software Testing / QA', 'Software Testing and QA', 'software-testing-qa', 'Test Automation · Selenium · Bug Reports'),
 ]
 
 # Search Console query targeting (Aug–Nov 2026: queries at positions 4–20 with the most impressions).
@@ -66,7 +69,7 @@ TRACKS = [
 # and adds FAQ entries that use the searcher's exact wording. {hours} is filled in per track; every answer ends with the stipend line.
 SEO = {
     'cloud-aws': dict(
-        title='AWS Internship (Remote, 4 Weeks) | Cloud and AWS | SkillMe',
+        title='AWS Internship (Remote, 4 Weeks) for Students | SkillMe',
         description='Remote AWS internship, open worldwide. Build a serverless project on S3, Lambda, API Gateway and DynamoDB in 4 reviewed weekly milestones.',
         h1='AWS internship: remote, hands-on cloud projects',
         answer="SkillMe's AWS internship is a 4-week remote cloud internship, open worldwide. You build a real serverless "
@@ -80,6 +83,13 @@ SEO = {
             ('Is the AWS internship remote?',
              'Yes. The AWS internship is fully remote and open to students in any country. You work in your own AWS '
              'account at about {hours} hours a week.'),
+            ('Is this the Amazon AWS internship?',
+             'No. SkillMe is an independent internship programme and is not affiliated with Amazon or Amazon Web Services. '
+             'This is a remote AWS internship where you build real projects on AWS yourself; Amazon runs its own hiring at '
+             'amazon.jobs.'),
+            ('Is this AWS internship online and open to students?',
+             'Yes. It is fully online and open to students and recent graduates in any country. You need no prior '
+             'internship, and you can do it alongside college at about {hours} hours a week.'),
             ('Do I need AWS experience for this AWS cloud internship?',
              'No. Week 1 starts at beginner level with a safe account setup. A 5-minute screening quiz checks you '
              'have the basics.'),
@@ -258,6 +268,113 @@ SEO = {
              'No. SkillMe is an independent internship programme and is not affiliated with Google or any company that '
              'hires forward deployed engineers. It builds the same skills those roles look for.'),
         ]),
+    'full-stack-web-development': dict(
+        title='Web Development Internship, Full Stack (Remote) | SkillMe',
+        description='Remote full stack web development internship, open worldwide. Build and deploy a real site with HTML, CSS, JavaScript and a live API.',
+        h1='Web development internship: remote, full stack',
+        answer="SkillMe's web development internship is a 4-week remote full stack internship, open worldwide. You build "
+               'a real website with HTML, CSS and JavaScript, connect live data from an API, and put it on the internet, '
+               'one reviewed milestone a week, about {hours} hours each.',
+        faq=[
+            ('Is the full stack web development internship remote?',
+             'Yes. It is a fully remote web development internship open to students in any country, at about {hours} '
+             'hours a week.'),
+            ('What do you build in this web development internship?',
+             'One of three projects: a personal portfolio site, a Kanban task board, or a city weather dashboard using '
+             'the Open-Meteo API. Each goes from layout in week 1 to a deployed, responsive site in week 4.'),
+            ('Is this web development internship for beginners?',
+             'Week 1 starts at beginner level with HTML and CSS. You need the basics, which the 5-minute screening '
+             'quiz checks; no prior internship is needed.'),
+        ]),
+    'python': dict(
+        title='Python Internship, Remote for Students (4 Weeks) | SkillMe',
+        description='Remote Python internship for students and freshers, open worldwide. Build a Python tool with classes, SQLite, a web app and tests.',
+        h1='Python internship, remote for students and freshers',
+        answer="SkillMe's Python internship is a 4-week remote internship for students and freshers, open worldwide. "
+               'You build a real Python tool step by step: reading data, classes and modules, saving to SQLite, then '
+               'a small web app with tests, one reviewed milestone a week.',
+        faq=[
+            ('Is the Python internship remote?',
+             'Yes. It is a fully remote Python internship open to students in any country, at about {hours} hours a week.'),
+            ('Is this a Python internship with stipend for freshers?',
+             'Freshers can apply, and top performers earn a stipend of {stipend}. ' + STIPEND_TERMS),
+            ('What do you build in this Python internship?',
+             'One of three projects: PyAnalytics (spending reports from CSV files), PySentinel (a system and website '
+             'monitor) or QuizCraft (a flashcard and quiz app that ends as a Flask web app).'),
+        ]),
+    'react-frontend': dict(
+        title='React Internship: Remote Frontend (4 Weeks) | SkillMe',
+        description='Remote React frontend internship, open worldwide. Build a React app with components, state, routing, live API data and Context.',
+        h1='React internship: remote frontend development',
+        answer="SkillMe's React internship is a 4-week remote frontend internship, open worldwide. You build a real "
+               'React app with components, state, routing, live API data and Context, one reviewed milestone a week, '
+               'about {hours} hours each.',
+        faq=[
+            ('Is the React internship remote?',
+             'Yes. It is a fully remote React frontend internship open to students in any country.'),
+            ('What do you build in this React internship?',
+             'One of three apps: an online store with a cart and checkout, a TV show browser with a watchlist using the '
+             'TVMaze API, or a recipe finder and meal planner using TheMealDB.'),
+        ]),
+    'generative-ai': dict(
+        title='Generative AI Internship, Remote (4 Weeks) | SkillMe',
+        description='Remote generative AI internship, open worldwide. Build an LLM app with prompt templates, retrieval over your documents and guardrails.',
+        h1='Generative AI internship, remote and open worldwide',
+        answer="SkillMe's generative AI internship is remote and open worldwide: 4 weeks, one reviewed milestone a week. "
+               'You make your first LLM API call, add prompt templates and memory, answer questions from your own '
+               'documents, and ship a Streamlit app with evaluation and guardrails.',
+        faq=[
+            ('Is the gen AI internship remote?',
+             'Yes. It is a fully remote generative AI internship open to students in any country, at about {hours} '
+             'hours a week.'),
+            ('What does a generative AI intern build here?',
+             'One of three LLM apps: StudyBuddy (a study chatbot), DocuMind (question answering over your own PDFs) or '
+             'ContentForge (a content generator with structured JSON output).'),
+        ]),
+    'machine-learning': dict(
+        title='Machine Learning Internship, Remote Worldwide | SkillMe',
+        description='Remote machine learning internship, open worldwide. Train and compare scikit-learn models, avoid overfitting, and ship an ML web app.',
+        h1='Machine learning internship, remote and open worldwide',
+        answer="SkillMe's machine learning internship is remote and open worldwide: 4 weeks, one reviewed milestone a "
+               'week. You train a first model with scikit-learn, compare models and evaluate them honestly, then ship '
+               'a web app and finish with a neural network or transformer capstone.',
+        faq=[
+            ('Is the machine learning internship remote?',
+             'Yes. It is a remote machine learning internship open to students in any country, at about {hours} hours '
+             'a week.'),
+            ('What do you build in this machine learning internship?',
+             'One of three projects: a handwritten digit recogniser, a review sentiment analyzer, or a house price '
+             'predictor, each ending as a web app built with Gradio or Streamlit.'),
+        ]),
+    'flutter-app-development': dict(
+        title='Flutter Internship: App Development, Remote | SkillMe',
+        description='Remote Flutter app development internship, open worldwide. Build a mobile app with widgets, navigation, local storage and Provider.',
+        h1='Flutter internship: remote mobile app development',
+        answer="SkillMe's Flutter internship is a 4-week remote app development internship, open worldwide. You build "
+               'a real mobile app in Dart and Flutter with widgets, forms, navigation, local storage and Provider, and '
+               'finish with a release build, one reviewed milestone a week.',
+        faq=[
+            ('Is the Flutter internship remote?',
+             'Yes. It is a fully remote app development internship open to students in any country, at about {hours} '
+             'hours a week.'),
+            ('What app do you build in this Flutter internship?',
+             'One of three apps: FitPulse (a workout tracker), WalletWave (an expense tracker with budgets and charts) or '
+             'RecipeRadar (a recipe finder using a free public API).'),
+        ]),
+    'ui-ux-design': dict(
+        title='UI/UX Design Internship, Remote (4 Weeks) | SkillMe',
+        description='Remote UI/UX design internship, open worldwide. User research, wireframes, a Figma design system, usability tests and a case study.',
+        h1='UI/UX design internship, remote and open worldwide',
+        answer="SkillMe's UI/UX design internship is remote and open worldwide: 4 weeks, one reviewed milestone a week. "
+               'You run user research, sketch wireframes, design a high-fidelity UI with a mini design system in Figma, '
+               'then prototype, test it with users and write a case study.',
+        faq=[
+            ('Is the UI UX internship remote?',
+             'Yes. It is a fully remote UI/UX design internship open to students in any country, at about {hours} hours '
+             'a week.'),
+            ('Do I get a portfolio case study from this UX design internship?',
+             'Yes. Week 4 ends with a prototype, a usability test and a written case study you can put in your portfolio.'),
+        ]),
 }
 
 # Title-case words that are names, so they keep their capital when a sentence is folded into another.
@@ -370,6 +487,10 @@ def jsonld(obj):
     return json.dumps(obj, ensure_ascii=False, indent=2).replace('</', '<\\/')
 
 
+def guide_url(slug):
+    return f'{SITE}/guides/{slug}'
+
+
 def url_for(slug=None):
     return f'{SITE}/internships' + (f'/{slug}' if slug else '')
 
@@ -479,6 +600,27 @@ def head(title, description, canonical, graph):
 """
 
 
+# Footer links worded the way people search, so every page links to every track with its keyword.
+FOOTER_LINKS = [
+    ('cloud-aws', 'AWS internship'), ('python', 'Python internship'), ('data-science', 'Data science internship'),
+    ('full-stack-web-development', 'Web development internship'), ('react-frontend', 'React internship'),
+    ('nodejs-backend', 'Node.js internship'), ('ai-engineer', 'AI engineer internship'),
+    ('generative-ai', 'Generative AI internship'), ('machine-learning', 'Machine learning internship'),
+    ('software-engineering', 'SDE internship'), ('java-spring-boot', 'Spring Boot internship'),
+    ('cpp-dsa', 'DSA internship'), ('devops', 'DevOps internship'), ('flutter-app-development', 'Flutter internship'),
+    ('cybersecurity', 'Cybersecurity internship'), ('sql-databases', 'SQL internship'),
+    ('ui-ux-design', 'UI/UX design internship'), ('ai-product-management', 'AI product management internship'),
+    ('forward-deployed-engineer', 'Forward deployed engineer internship'), ('software-testing-qa', 'QA internship'),
+]
+
+
+def footer_popular():
+    links = [f'<a href="/internships/{slug}">{esc(label)}</a>' for slug, label in FOOTER_LINKS]
+    links += [f'<a href="/guides/{g["slug"]}">{esc(g["h1"].split(":")[0])}</a>' for g in GUIDES]
+    return ('      <nav class="footer-popular" aria-label="Popular internships"><h4>Popular internships</h4>'
+            f'<div>{"".join(links)}</div></nav>')
+
+
 FOOTER = """
   <footer class="site-footer">
     <div class="container">
@@ -509,6 +651,7 @@ FOOTER = """
           <a href="/llms.txt">Agent instructions</a>
         </div>
       </div>
+@@POPULAR@@
       <div class="footer-bottom">
         <span>© <span data-year>2026</span> SkillMe · MSME registered · UDYAM-UP-50-0294192</span>
         <span>Remote internships for students worldwide</span>
@@ -518,6 +661,8 @@ FOOTER = """
 </body>
 </html>
 """
+
+FOOTER = FOOTER.replace("@@POPULAR@@", footer_popular())
 
 TRUST = """
     <section class="section ip-section" aria-labelledby="trust-title">
@@ -817,6 +962,9 @@ def render_track(t, projects, all_tracks):
     rest = [o for o in all_tracks if o['slug'] != slug]
     related = ([o for o in rest if CATEGORY.get(o['quiz'], 'systems') == cat] + [o for o in rest if CATEGORY.get(o['quiz'], 'systems') != cat])[:6]
     others = ''.join(f'<li><a href="/internships/{o["slug"]}">{esc(o["noun"])} internship</a></li>' for o in related)
+    guide_link = ''.join(
+        f'\n        <p class="ip-guide"><span class="eyebrow">Guide</span> <a href="/guides/{g["slug"]}">{esc(g["h1"])}</a></p>'
+        for g in GUIDES if g['track'] == slug)
     p.append(f"""
         </div>
       </div>
@@ -824,7 +972,7 @@ def render_track(t, projects, all_tracks):
 
     <section class="section ip-section" aria-labelledby="more-title">
       <div class="container">
-        <h2 class="h2" id="more-title">Related remote internships</h2>
+        <h2 class="h2" id="more-title">Related remote internships</h2>{guide_link}
         <ul class="ip-links" role="list">{others}</ul>
         <p class="ip-more"><a href="/internships" class="btn-link">See all {len(all_tracks)} internships &rarr;</a></p>
       </div>
@@ -893,7 +1041,7 @@ HUB_SCRIPT = """
 def render_hub(tracks, curriculum):
     canonical = url_for()
     title = 'Remote Internships with Stipend for Top Performers | SkillMe'
-    description = (f'{len(tracks)} remote internships open to students worldwide, from AI to DevOps. Four weeks, one reviewed '
+    description = (f'{len(tracks)} remote internships for students worldwide, from AI to AWS. 4 weeks, one reviewed '
                    f'milestone a week, and a stipend of {STIPEND} for top performers.')
     graph = [
         breadcrumbs(('SkillMe', SITE + '/'), ('Internships', canonical)),
@@ -908,6 +1056,11 @@ def render_hub(tracks, curriculum):
             ],
         },
     ]
+    HUB_GUIDES = '' if not GUIDES else (
+        '\n    <section class="section ip-section" aria-labelledby="guides-title">\n      <div class="container">\n'
+        '        <h2 class="h2" id="guides-title">Internship guides</h2>\n        <ul class="ip-links" role="list">'
+        + ''.join(f'<li><a href="/guides/{g["slug"]}">{esc(g["h1"])}</a></li>' for g in GUIDES)
+        + '</ul>\n      </div>\n    </section>\n')
     by_cat = {c: [t for t in tracks if CATEGORY.get(t['quiz'], 'systems') == c] for c in CATEGORY_ORDER}
     chips = f'<button type="button" class="chip ih-chip" data-category="all" aria-pressed="true">All <span class="ih-chip-n mono">{len(tracks)}</span></button>'
     chips += ''.join(
@@ -981,27 +1134,121 @@ def render_hub(tracks, curriculum):
         <p class="ip-note">Reviewers take part in a personal capacity. Company names belong to their owners and do not imply a partnership or endorsement.</p>
       </div>
     </section>
-""" + TRUST + """  </main>
+""" + HUB_GUIDES + TRUST + """  </main>
 """ + HUB_SCRIPT)
+    p.append(FOOTER)
+    return ''.join(p)
+
+
+# ── guide pages ──────────────────────────────────────────────────────────────
+
+def nice_date(iso):
+    d = date.fromisoformat(iso)
+    return f'{d.day} {d.strftime("%B %Y")}'
+
+
+def render_guide(g, track):
+    canonical = guide_url(g['slug'])
+    track_url = url_for(track['slug'])
+    graph = [
+        breadcrumbs(('SkillMe', SITE + '/'), ('Internships', url_for()),
+                    (f"{track['noun']} internship", track_url), (g['h1'], canonical)),
+        {
+            '@type': 'Article',
+            '@id': canonical + '#article',
+            'headline': g['h1'],
+            'description': g['description'],
+            'url': canonical,
+            'mainEntityOfPage': canonical,
+            'datePublished': g['published'],
+            'dateModified': g['updated'],
+            'author': ORG,
+            'publisher': ORG,
+            'about': {'@id': track_url + '#program'},
+        },
+        {
+            '@type': 'FAQPage',
+            '@id': canonical + '#faq',
+            'mainEntity': [{'@type': 'Question', 'name': q, 'acceptedAnswer': {'@type': 'Answer', 'text': a}}
+                           for q, a in g['faq']],
+        },
+    ]
+    toc = ''.join(f'<li><a href="#{i}">{esc(label)}</a></li>' for i, label in g['toc'])
+    p = [head(g['title'], g['description'], canonical, graph)]
+    p.append(f"""
+  <main id="main">
+    <section class="ip-hero">
+      <div class="container ip-narrow">
+        <nav class="ip-crumbs" aria-label="Breadcrumb"><a href="/">SkillMe</a><span aria-hidden="true">/</span><a href="/internships">Internships</a><span aria-hidden="true">/</span><a href="/internships/{track['slug']}">{esc(track['noun'])}</a><span aria-hidden="true">/</span><span aria-current="page">Guide</span></nav>
+        <span class="eyebrow">Students' guide · Updated <time datetime="{g['updated']}">{nice_date(g['updated'])}</time></span>
+        <h1 class="h1 ip-title ig-title">{esc(g['h1'])}</h1>
+        <div class="ig-answer"><strong>Short answer.</strong> {esc(g['answer'])}</div>
+        <nav class="ig-toc" aria-label="In this guide"><h2 class="ig-toc-title">In this guide</h2><ol>{toc}</ol></nav>
+      </div>
+    </section>
+""")
+    for i, (sid, h2, body) in enumerate(g['sections']):
+        soft = ' section-soft' if i % 2 == 0 else ''
+        p.append(f"""
+    <section class="section ip-section{soft}" id="{sid}" aria-labelledby="{sid}-title">
+      <div class="container ip-narrow ig-prose">
+        <h2 class="h2" id="{sid}-title">{esc(h2)}</h2>{body}
+      </div>
+    </section>
+""")
+    p.append(f"""
+    <section class="section ip-section ig-cta" aria-labelledby="cta-title">
+      <div class="container ip-narrow">
+        <h2 class="h2" id="cta-title">{esc(g['cta_title'])}</h2>
+        <p class="lead">{esc(g['cta_body'].format(stipend=STIPEND))}</p>
+        <div class="ip-actions">
+          <a href="/internships/{track['slug']}" class="btn btn-primary btn-lg">See the {esc(track['noun'])} internship {ARROW}</a>
+          <a href="/quiz?domain={track['quiz']}" class="btn btn-secondary btn-lg">Take the 5-minute quiz</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft ip-section" id="faq" aria-labelledby="faq-title">
+      <div class="container ip-narrow">
+        <h2 class="h2" id="faq-title">Questions and answers</h2>
+        <div class="accordion ip-faq">""")
+    for i, (q, a) in enumerate(g['faq']):
+        p.append(f"""
+          <details{' open' if i == 0 else ''}>
+            <summary>{esc(q)}</summary>
+            <div class="acc-body"><p>{esc(a)}</p></div>
+          </details>""")
+    p.append(f"""
+        </div>
+        <p class="ip-note">SkillMe is independent and is not affiliated with, endorsed by or sponsored by Amazon or Amazon Web Services. AWS and Amazon are trademarks of Amazon.com, Inc. or its affiliates.</p>
+      </div>
+    </section>
+  </main>
+""")
     p.append(FOOTER)
     return ''.join(p)
 
 
 # ── generated blocks in existing files ───────────────────────────────────────
 
+_BLOCK_EDITS = {}  # path -> text with earlier blocks already replaced, so two blocks in one file don't overwrite each other
+
+
 def replace_block(path, begin, end, body, anchor, before=True):
     """Replace the text between the begin/end markers, inserting the block at `anchor` the first time."""
     with open(path, encoding='utf-8', newline='') as f:
         content = f.read()
+    source = _BLOCK_EDITS.get(path, content)
     nl = '\r\n' if '\r\n' in content else '\n'
     block = (begin + '\n' + body.strip('\n') + '\n' + end).replace('\n', nl)
-    if begin in content:
-        updated = re.sub(re.escape(begin) + r'.*?' + re.escape(end), lambda _: block, content, flags=re.S)
+    if begin in source:
+        updated = re.sub(re.escape(begin) + r'.*?' + re.escape(end), lambda _: block, source, flags=re.S)
     else:
-        if anchor not in content:
+        if anchor not in source:
             raise SystemExit(f'{os.path.basename(path)}: anchor not found: {anchor!r}')
         piece = block + nl + anchor if before else anchor + nl + block
-        updated = content.replace(anchor, piece, 1)
+        updated = source.replace(anchor, piece, 1)
+    _BLOCK_EDITS[path] = updated
     return path, content, updated
 
 
@@ -1040,8 +1287,16 @@ def build_blocks(tracks, curriculum, lastmod):
         run(False) + '\n' + run(True),
         '          <!-- internship marquee -->', before=True))
 
+    out.append(replace_block(
+        os.path.join(ROOT, 'index.html'),
+        '      <!-- BEGIN footer internship links (generated by tools/build_internship_pages.py) -->',
+        '      <!-- END footer internship links -->',
+        footer_popular(),
+        '      <div class="footer-bottom">', before=True))
+
     urls = [f'  <url>\n    <loc>{url_for()}</loc>\n    <lastmod>{lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.90</priority>\n  </url>']
     urls += [f'  <url>\n    <loc>{url_for(t["slug"])}</loc>\n    <lastmod>{lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.80</priority>\n  </url>' for t in tracks]
+    urls += [f'  <url>\n    <loc>{guide_url(g["slug"])}</loc>\n    <lastmod>{g["updated"]}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.70</priority>\n  </url>' for g in GUIDES]
     out.append(replace_block(
         os.path.join(ROOT, 'sitemap.xml'),
         '  <!-- BEGIN internship pages (generated by tools/build_internship_pages.py) -->',
@@ -1055,6 +1310,9 @@ def build_blocks(tracks, curriculum, lastmod):
     for t in tracks:
         first = curriculum[t['cur']][0]
         lines.append(f'- [{t["noun"]} internship]({url_for(t["slug"])}): {t["tech"]}. Project: {plain(first["project_name"])}.')
+    if GUIDES:
+        lines += ['', '### Guides', '']
+        lines += [f'- [{g["h1"]}]({guide_url(g["slug"])}): {g["description"]}' for g in GUIDES]
     out.append(replace_block(
         os.path.join(ROOT, 'llms.txt'),
         '<!-- BEGIN internship pages (generated by tools/build_internship_pages.py) -->',
@@ -1110,6 +1368,9 @@ def main():
     files = {os.path.join(OUT_DIR, 'index.html'): render_hub(tracks, curriculum)}
     for t in tracks:
         files[os.path.join(OUT_DIR, t['slug'] + '.html')] = render_track(t, curriculum[t['cur']], tracks)
+    by_slug = {t['slug']: t for t in tracks}
+    for g in GUIDES:
+        files[os.path.join(GUIDE_DIR, g['slug'] + '.html')] = render_guide(g, by_slug[g['track']])
 
     stale = []
     for path, content in files.items():
@@ -1120,7 +1381,7 @@ def main():
         if old != content:
             stale.append(os.path.relpath(path, ROOT))
             if not check:
-                os.makedirs(OUT_DIR, exist_ok=True)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, 'w', encoding='utf-8', newline='') as f:
                     f.write(content)
 

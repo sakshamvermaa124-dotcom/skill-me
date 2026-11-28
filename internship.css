@@ -127,6 +127,8 @@
 .ih-card[hidden] { display: none; }
 .ih-card:hover { border-color: var(--line-strong); box-shadow: var(--shadow-md); }
 .ih-card-title { font-size: 1.14rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
+/* Keeps the longest track name ("Full Stack Web Development") on one line on 320px phones. */
+@media (max-width: 340px) { .ih-card-title { font-size: 1.04rem; } }
 .ih-card-title a { color: var(--text); }
 .ih-card-title a:hover { color: var(--primary); }
 .ih-build { font-size: 0.9rem; line-height: 1.45; color: var(--text); }
@@ -162,3 +164,18 @@
   .ip-week-meta { margin-left: 0; }
   .ip-actions .btn { flex: 1 1 100%; justify-content: center; }
 }
+
+/* ── Guides (/guides/*) ─────────────────────────────────────── */
+.ig-title { max-width: 24ch; }
+.ig-answer { margin-top: 20px; padding: 18px 20px; border: 1px solid var(--primary-line); border-radius: var(--r-lg); background: var(--surface-2); font-size: 1.02rem; line-height: 1.65; color: var(--text-2); }
+.ig-answer strong { color: var(--text); font-weight: 600; }
+.ig-toc { margin-top: 22px; }
+.ig-toc-title { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.ig-toc ol { display: grid; gap: 6px; margin-top: 10px; padding-left: 20px; font-size: 0.94rem; }
+.ig-toc a { color: var(--text-2); }
+.ig-toc a:hover { color: var(--primary); }
+.ig-prose > p, .ig-prose > ul, .ig-prose > ol { margin-top: 16px; font-size: 1rem; line-height: 1.7; color: var(--text-2); }
+.ig-prose ul, .ig-prose ol { display: grid; gap: 10px; padding-left: 22px; }
+.ig-prose strong { color: var(--text); font-weight: 600; }
+.ig-prose a, .ip-guide a { color: var(--primary); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.ip-guide { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-top: 14px; font-size: 0.98rem; }

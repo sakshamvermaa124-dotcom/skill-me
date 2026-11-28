@@ -185,17 +185,34 @@ class TestLinkedInCaption:
         assert "localhost" not in caption.lower() and "vs code" not in caption.lower()
         assert "#SkillMe" in caption
 
-    async def test_caption_links_to_public_apply_page_with_utm(self, client, admin_headers):
+    async def test_caption_links_to_track_page_with_utm(self, client, admin_headers):
         caption = await self._caption(client, admin_headers, "python")
-        assert ("https://www.skill-me-intern.in/apply?utm_source=linkedin"
-                "&utm_medium=student_post&utm_campaign=week1") in caption
+        assert ("https://www.skill-me-intern.in/internships/python?utm_source=linkedin"
+                "&utm_medium=student_post&utm_campaign=week1&utm_content=python") in caption
+        assert "Apply for the remote Python internship at SkillMe" in caption
         assert "referral_code" not in caption and "ref_code" not in caption
+
+    async def test_aws_caption_names_the_aws_internship(self, client, admin_headers):
+        caption = await self._caption(client, admin_headers, "Cloud / AWS")
+        assert "/internships/cloud-aws?utm_source=linkedin" in caption
+        assert "remote AWS internship" in caption
+
+    def test_every_track_has_a_published_internship_page(self):
+        import os
+        from routes.tasks import TRACK_PAGES
+        from services.project_curriculum import PROJECT_CURRICULUM
+        assert set(TRACK_PAGES) == set(PROJECT_CURRICULUM), "TRACK_PAGES must cover every curriculum track"
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+        for slug, _ in TRACK_PAGES.values():
+            assert os.path.isfile(os.path.join(root, "internships", f"{slug}.html")), slug
 
     async def test_data_science_caption_is_notebook_worded(self, client, admin_headers):
         caption = await self._caption(client, admin_headers, "Data Science")
-        assert "notebook link" in caption and "#DataScience" in caption and "Data Science Virtual Internship" in caption
+        assert "notebook link" in caption and "#DataScience" in caption
+        assert caption.startswith("🚀 Week 1 of my remote data science internship at @SkillMe")
+        assert "#DataScienceInternship" in caption
 
     async def test_uiux_caption_is_design_worded(self, client, admin_headers):
         caption = await self._caption(client, admin_headers, "UI/UX Design")
         assert "Figma" in caption and "#UXDesign" in caption and "#Coding" not in caption
-        assert "UI/UX Design Virtual Internship" in caption
+        assert "my remote UI/UX design internship at @SkillMe" in caption and "#UIUXInternship" in caption

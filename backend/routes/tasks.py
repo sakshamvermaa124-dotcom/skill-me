@@ -8,20 +8,57 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable
 from services.project_curriculum import get_project_track_for_student, resolve_domain_key
 from services.showcase import showcase_for, hashtags_for
-from services.email_service import _domain_label
 from services.enrollment_service import enrollment_service
 
 router = APIRouter(prefix="/api/tasks", tags=["Tasks"])
 
-# Public apply page linked from every student LinkedIn caption. Hardcoded (not settings.frontend_url)
+# Every student LinkedIn caption links to its track's public internship page, so each post sends readers
+# (and search interest) to the page that ranks for that track. Hardcoded (not settings.frontend_url)
 # because captions are always published publicly, even when the backend runs locally.
-APPLY_URL = "https://www.skill-me-intern.in/apply"
+SITE_URL = "https://www.skill-me-intern.in"
+
+# curriculum key -> (internship page slug, the search phrase that page targets). Slugs must match
+# TRACKS in tools/build_internship_pages.py; tests/edge_cases/test_curriculum.py checks every page exists.
+TRACK_PAGES = {
+    "web-dev": ("full-stack-web-development", "web development internship"),
+    "python": ("python", "Python internship"),
+    "react": ("react-frontend", "React internship"),
+    "node": ("nodejs-backend", "Node.js internship"),
+    "ai-engineer": ("ai-engineer", "AI engineer internship"),
+    "genai": ("generative-ai", "generative AI internship"),
+    "ml": ("machine-learning", "machine learning internship"),
+    "data-science": ("data-science", "data science internship"),
+    "sde": ("software-engineering", "SDE internship"),
+    "java": ("java-spring-boot", "Spring Boot internship"),
+    "cpp": ("cpp-dsa", "DSA internship"),
+    "devops": ("devops", "DevOps internship"),
+    "cloud": ("cloud-aws", "AWS internship"),
+    "flutter": ("flutter-app-development", "Flutter internship"),
+    "cyber": ("cybersecurity", "cybersecurity internship"),
+    "sql": ("sql-databases", "SQL internship"),
+    "uiux": ("ui-ux-design", "UI/UX design internship"),
+    "ai-pm": ("ai-product-management", "AI product management internship"),
+    "fde": ("forward-deployed-engineer", "forward deployed engineer internship"),
+    "qa": ("software-testing-qa", "QA internship"),
+}
 
 
-def _caption_apply_link(week: int, domain_key: str | None) -> str:
-    """Apply link with UTM tags so analytics can attribute applicants to student posts."""
-    link = f"{APPLY_URL}?utm_source=linkedin&utm_medium=student_post&utm_campaign=week{week}"
-    return f"{link}&utm_content={domain_key}" if domain_key else link
+def _track_phrase(domain_key: str | None) -> str:
+    """The search phrase for a track ('AWS internship'). Captions open with it so the post shows up
+    when people search LinkedIn or Google for that internship."""
+    return TRACK_PAGES.get(domain_key or "", (None, "tech internship"))[1]
+
+
+def _caption_apply_line(week: int, domain_key: str | None) -> str:
+    """'Apply' line for a caption: the track page (or the hub) with UTM tags so analytics can
+    attribute applicants to student posts."""
+    slug, phrase = TRACK_PAGES.get(domain_key or "", (None, None))
+    page = f"{SITE_URL}/internships/{slug}" if slug else f"{SITE_URL}/internships"
+    link = f"{page}?utm_source=linkedin&utm_medium=student_post&utm_campaign=week{week}"
+    if domain_key:
+        link += f"&utm_content={domain_key}"
+    what = f"the remote {phrase}" if phrase else "a remote tech internship"
+    return f"We're hiring tech interns. Apply for {what} at SkillMe: {link}"
 
 
 async def _load_student_enrollment(student_id: int, batch_id: int | None) -> tuple[dict, dict]:
@@ -83,7 +120,6 @@ async def get_current_tasks(student_id: int, batch_id: int):
     # Generate correlated 4-week post templates, worded for how this domain shows its work
     domain_key = resolve_domain_key(batch["domain"])
     showcase = showcase_for(domain_key)
-    domain_clean = _domain_label(batch["domain"])
     proj_name = project_track["project_name"]
     hashtags = hashtags_for(domain_key)
 
@@ -94,11 +130,11 @@ async def get_current_tasks(student_id: int, batch_id: int):
         bullets = "\n".join([f"• {pt}" for pt in w_data.get("post_highlights", [])])
 
         linkedin_templates[w] = (
-            f"🚀 Excited to share my Week {w} milestone for '{proj_name}' in the {domain_clean} Virtual Internship at @SkillMe!\n\n"
+            f"🚀 Week {w} of my remote {_track_phrase(domain_key)} at @SkillMe is done! Here's my milestone for '{proj_name}'.\n\n"
             f"{showcase['caption_did'].format(week=w)}\n"
             f"{bullets}\n\n"
             f"{showcase['caption_demo']}\n\n"
-            f"We're hiring tech interns. Apply now - {_caption_apply_link(w, domain_key)}\n\n"
+            f"{_caption_apply_line(w, domain_key)}\n\n"
             f"{hashtags}"
         )
 

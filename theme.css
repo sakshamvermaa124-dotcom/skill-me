@@ -464,6 +464,11 @@ html.theme-switching *, html.theme-switching *::before, html.theme-switching *::
 .footer-about { color: var(--text-2); max-width: 320px; margin-top: 12px; font-size: 0.88rem; }
 .footer-bottom { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: var(--text-3); font-size: 0.82rem; }
 @media (max-width: 760px) { .footer-grid { grid-template-columns: 1fr 1fr; } .footer-grid > :first-child { grid-column: 1 / -1; } }
+.footer-popular { margin-top: 36px; padding-top: 22px; border-top: 1px solid var(--line); }
+.footer-popular h4 { font-size: 0.78rem; font-family: var(--font-mono); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); margin-bottom: 12px; }
+.footer-popular div { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.footer-popular a { font-size: 0.84rem; color: var(--text-2); padding: 3px 0; }
+.footer-popular a:hover { color: var(--text); }
 
 /* ── Toast ───────────────────────────────────────────────────── */
 .toast {

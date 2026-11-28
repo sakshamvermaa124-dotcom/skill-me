@@ -131,9 +131,22 @@ DOMAIN_HASHTAG = {
 }
 
 
+# The "<field> internship" hashtag people search on LinkedIn, so each post is found under its internship
+INTERNSHIP_HASHTAG = {
+    "web-dev": "WebDevelopmentInternship", "python": "PythonInternship", "react": "ReactInternship",
+    "node": "NodeJSInternship", "java": "JavaInternship", "ml": "MachineLearningInternship",
+    "data-science": "DataScienceInternship", "flutter": "FlutterInternship", "devops": "DevOpsInternship",
+    "cpp": "DSAInternship", "cloud": "AWSInternship", "cyber": "CybersecurityInternship", "uiux": "UIUXInternship",
+    "genai": "GenAIInternship", "sql": "SQLInternship", "ai-engineer": "AIInternship",
+    "fde": "SoftwareEngineeringInternship", "sde": "SDEInternship", "ai-pm": "ProductManagementInternship",
+    "qa": "QAInternship",
+}
+
+
 def hashtags_for(domain_key: str) -> str:
-    """'#SkillMe #SkillMeInternship #Python #BuildInPublic ...' without duplicates."""
-    tags = ["SkillMe", "SkillMeInternship", DOMAIN_HASHTAG.get(domain_key, "TechInternship"), *showcase_for(domain_key)["hashtags"]]
+    """'#SkillMe #PythonInternship #Internship #Python #BuildInPublic ...' without duplicates."""
+    tags = ["SkillMe", INTERNSHIP_HASHTAG.get(domain_key, "TechInternship"), "Internship",
+            DOMAIN_HASHTAG.get(domain_key, "TechInternship"), *showcase_for(domain_key)["hashtags"]]
     return " ".join(f"#{t}" for t in dict.fromkeys(tags))
 
 

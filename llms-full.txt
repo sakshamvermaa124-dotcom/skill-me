@@ -150,7 +150,7 @@ Every track below is a 4-week remote internship, open to students worldwide, wit
 - **Project — InfraGuard: Microservices Orchestration & Infrastructure as Code**: Build two small services that work together, run them with Docker Compose behind a gateway, and describe the setup as code. Week 1: Two Small Services in Containers; Week 2: Orchestrate Everything with Docker Compose; Week 3: Nginx Gateway & Handling Failures; Week 4: Infrastructure as Code with Terraform (Local).
 - **Project — UptimeWatch: Website Uptime Monitor & Status Page**: Build a tool that checks whether your favourite websites are up, runs automatically on a schedule, and publishes a public status page. Week 1: Uptime Checker Script & Git; Week 2: Containerise the Checker & Save Results; Week 3: Scheduled Checks & Tests with GitHub Actions; Week 4: Public Status Page & Downtime Alerts.
 
-### Cloud and AWS internship
+### AWS Cloud internship
 
 - **URL**: https://www.skill-me-intern.in/internships/cloud-aws
 - **Apply**: https://www.skill-me-intern.in/quiz?domain=cloud
