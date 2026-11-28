@@ -111,22 +111,21 @@ SEO = {
         ]),
     'software-engineering': dict(
         title='SDE Internship (Remote, 4 Weeks) | Software Engineering | SkillMe',
-        description='What an SDE internship is, plus a remote one to join: build a tested backend service with a REST API and CI in 4 reviewed weeks.',
+        description='Remote SDE internship, open worldwide. Build a tested backend service with a REST API, caching '
+                    'and CI in 4 reviewed weekly milestones.',
         h1='SDE internship: remote software engineering in 4 weeks',
-        answer='An SDE internship is a software development engineer internship: you design, write, test and ship code. '
-               "SkillMe's remote SDE internship runs 4 weeks. You build ShelfSpace, a layered backend service with data "
-               'structures, a REST API, caching, tests and CI, one reviewed milestone a week.',
+        answer="SkillMe's SDE internship is a 4-week remote software engineering internship, open worldwide. You "
+               'build ShelfSpace, a layered backend service with data structures, a REST API, caching, tests and CI, '
+               'one reviewed milestone a week, about {hours} hours each.',
         faq=[
-            ('What is an SDE internship?',
-             'SDE stands for Software Development Engineer. An SDE internship is a software engineering internship where '
-             'you build and test real code. In this one you build a backend service over four weeks: a domain model, '
-             'search and a REST API, persistence with caching and concurrency safety, then CI and deployment readiness.'),
-            ('What does SDE intern mean?',
-             'An SDE intern is a Software Development Engineer intern: a student or graduate doing software engineering '
-             'work for a fixed period. The title is common at product companies; the work is writing, testing and '
-             'shipping code.'),
             ('Is this SDE internship remote?',
              'Yes. It is a remote SDE internship open to students in any country, at about {hours} hours a week.'),
+            ('What do you build in this SDE internship?',
+             'A backend service over four weeks: a domain model and service layer with unit tests, search and a REST '
+             'API, persistence with caching and concurrency safety, then CI, logging and deployment readiness.'),
+            ('Do I need DSA for this SDE internship?',
+             'You need the basics. The project uses data structures in practice, such as a custom sort for search '
+             'ranking, an LRU cache and set-based deduplication, so it strengthens your DSA as you build.'),
         ]),
     'software-testing-qa': dict(
         title='QA Internship Remote: Software Testing (4 Weeks) | SkillMe',

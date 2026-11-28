@@ -421,4 +421,263 @@ GUIDES = [
              'internship are fully remote and open to students in any country.'),
         ],
     ),
+    dict(
+        slug='what-is-an-sde-internship',
+        track='software-engineering',
+        published='2026-11-28',
+        updated='2026-11-28',
+        title='What Is an SDE Internship and How to Get One (2026) | SkillMe',
+        description='What an SDE internship is, what SDE interns do, the skills and DSA you need, projects to build, '
+                    'how to apply and how interviews work.',
+        h1='What is an SDE internship, and how do you get one?',
+        answer='An SDE internship is a Software Development Engineer internship: a fixed-term role, usually 2 to 6 '
+               'months, where a student designs, writes, tests and ships real code on an engineering team. To get one, '
+               'get strong in one language, data structures and algorithms, build two or three tested projects, keep a '
+               'clean GitHub and resume, and practise coding interviews. Most students need 3 to 6 months of steady '
+               'preparation.',
+        toc=[('meaning', 'What SDE intern means'), ('work', 'What SDE interns do'), ('skills', 'Skills you need'),
+             ('plan', 'A step-by-step plan'), ('projects', 'Projects that get you shortlisted'),
+             ('apply', 'Where and when to apply'), ('interview', 'How SDE intern interviews work'),
+             ('mistakes', 'Mistakes to avoid'), ('faq', 'Questions and answers')],
+        sections=[
+            ('meaning', 'What does SDE intern mean?', '''
+        <p><strong>SDE stands for Software Development Engineer.</strong> It is the title many product companies use
+        for software engineers, and an SDE intern is a student or recent graduate doing that job for a fixed period.
+        You will also see the same role called <strong>SWE intern</strong> (software engineering intern) or
+        <strong>software developer intern</strong>. The titles mean the same kind of work.</p>
+        <p>At large companies, a good SDE internship often leads to a full-time offer, which is why these roles are so
+        competitive.</p>'''),
+            ('work', 'What SDE interns actually do', '''
+        <ul>
+          <li>Pick up a scoped project or set of tickets on a real codebase.</li>
+          <li>Write code, unit tests and integration tests, and open pull requests.</li>
+          <li>Go through code review and change their code based on feedback.</li>
+          <li>Read existing code and documentation to understand how a system works.</li>
+          <li>Present what they built at the end of the internship.</li>
+        </ul>
+        <p>Interviewers want evidence that you can do these things, which is why tested projects matter as much as
+        solving coding problems.</p>'''),
+            ('skills', 'Skills you need for an SDE internship', '''
+        <ul>
+          <li><strong>One language, well:</strong> Python, Java, C++ or JavaScript. Depth beats breadth.</li>
+          <li><strong>Data structures and algorithms (DSA):</strong> arrays, strings, hash maps, stacks, queues,
+          linked lists, trees, graphs, heaps, sorting, binary search, recursion, and basic dynamic programming, with
+          Big-O time and space.</li>
+          <li><strong>Writing maintainable code:</strong> clear names, small functions, and separating logic from
+          storage.</li>
+          <li><strong>Testing:</strong> unit and integration tests, for example with pytest or JUnit.</li>
+          <li><strong>Git and code review:</strong> branches, pull requests and readable commits.</li>
+          <li><strong>Backend basics:</strong> a REST API, a database such as SQLite or PostgreSQL, and what caching
+          and concurrency problems look like.</li>
+        </ul>'''),
+            ('plan', 'A step-by-step plan to get an SDE internship', '''
+        <ol class="ig-steps">
+          <li><strong>Months 1–2: language and DSA foundations.</strong> Learn each data structure, then solve problems
+          by topic. Aim for steady daily practice rather than huge weekend sessions.</li>
+          <li><strong>Months 2–4: build two or three tested projects.</strong> See the ideas below. Each one should
+          have tests, a README and a clean commit history.</li>
+          <li><strong>Keep practising DSA alongside projects.</strong> Mix easy and medium problems, and re-solve ones
+          you got wrong a week later.</li>
+          <li><strong>Polish your GitHub and a one-page resume.</strong> For each project: what it does, the
+          technology, and one concrete detail such as test coverage or a performance improvement.</li>
+          <li><strong>Months 3–6: apply early and practise mock interviews.</strong> Explain your thinking out loud
+          while you code.</li>
+        </ol>
+        <p>If you are newer to DSA, the <a href="/internships/cpp-dsa">C++ and DSA internship</a> builds those
+        foundations through a project.</p>'''),
+            ('projects', 'Projects that get you shortlisted for SDE internships', '''
+        <p>The best SDE projects look like real software: layered, tested and deployable.</p>
+        <ul>
+          <li><strong>A backend service with business rules:</strong> for example a library lending service, with a
+          domain model separated from storage and a service layer that enforces rules, unit-tested with pytest.</li>
+          <li><strong>Search and a REST API on top:</strong> relevance-ranked search with a custom sort, exposed
+          through FastAPI or Flask, with API-level tests.</li>
+          <li><strong>Persistence, caching and concurrency:</strong> save to SQLite, add an LRU cache, and handle the
+          race condition when two users check out the last copy at the same time.</li>
+          <li><strong>CI and deployment readiness:</strong> a pipeline that runs every test on push, structured
+          logging and a health-check endpoint.</li>
+        </ul>
+        <p>This is the ShelfSpace project interns build in SkillMe's <a href="/internships/software-engineering">remote
+        SDE internship</a>, one reviewed milestone a week over four weeks.</p>'''),
+            ('apply', 'Where and when to apply for SDE internships', '''
+        <ul>
+          <li><strong>Apply early.</strong> Large companies often open summer internship applications many months in
+          advance, and roles fill on a rolling basis.</li>
+          <li><strong>Company careers pages and LinkedIn Jobs:</strong> search "SDE intern", "software engineering
+          intern" and "software developer intern".</li>
+          <li><strong>Startups (Wellfound, Internshala):</strong> fewer interview rounds, more responsibility, and often
+          hiring all year.</li>
+          <li><strong>Campus placements and referrals:</strong> a referral from an employee or alumnus often gets your
+          resume read.</li>
+          <li><strong>Project-based remote internships:</strong> such as SkillMe's <a href="/internships/software-engineering">SDE
+          internship</a>, to build reviewed, tested work while you apply.</li>
+        </ul>'''),
+            ('interview', 'How SDE intern interviews work', '''
+        <p>The exact process varies by company, but most include:</p>
+        <ol>
+          <li><strong>Resume screen:</strong> projects, skills and education.</li>
+          <li><strong>Online assessment:</strong> one to three timed coding problems.</li>
+          <li><strong>Technical interviews:</strong> live coding on DSA problems, explaining your approach and its
+          time and space complexity, and testing your own code.</li>
+          <li><strong>Project and behavioural questions:</strong> walk through something you built, a bug you fixed,
+          or a time you received difficult feedback.</li>
+        </ol>
+        <p>Common questions: reverse a linked list; find two numbers that sum to a target; check if a string has
+        balanced brackets; level-order traversal of a tree; merge overlapping intervals; and "how would you test this
+        function?"</p>'''),
+            ('mistakes', 'Mistakes that cost students SDE internships', '''
+        <ul>
+          <li><strong>Only solving problems, never building.</strong> Projects give you something to talk about.</li>
+          <li><strong>Only building, never practising DSA.</strong> Most coding rounds still test it.</li>
+          <li><strong>Coding in silence.</strong> Interviewers grade your reasoning, so explain it as you go.</li>
+          <li><strong>Untested projects.</strong> Tests are the easiest way to look like a professional engineer.</li>
+          <li><strong>Applying late.</strong> Many roles are filled before students start looking.</li>
+        </ul>'''),
+        ],
+        cta_title='Build a tested backend service in a remote SDE internship',
+        cta_body='SkillMe\'s 4-week remote SDE internship has you build ShelfSpace, a layered backend service with a '
+                 'REST API, caching, tests and CI, one reviewed milestone a week, open to students worldwide. Top '
+                 'performers earn a stipend of {stipend}.',
+        faq=[
+            ('What is an SDE internship?',
+             'An SDE (Software Development Engineer) internship is a fixed-term software engineering role for students, '
+             'where you design, write, test and ship code on a real team.'),
+            ('What does SDE intern mean?',
+             'SDE intern means Software Development Engineer intern. It is the same kind of role as a SWE (software '
+             'engineering) intern or software developer intern.'),
+            ('Is an SDE internship paid?',
+             'At most companies, yes; pay varies widely by company and country. Some training and project-based '
+             'programmes are unpaid or pay only top performers, so check each offer.'),
+            ('How much DSA do I need for an SDE internship?',
+             'Enough to solve easy and medium problems on arrays, strings, hash maps, trees and graphs, and to explain '
+             'the time and space complexity of your solution.'),
+            ('Can I get an SDE internship in my first or second year?',
+             'Yes. Some companies run programmes specifically for early-year students, and startups often hire based on '
+             'projects rather than year of study.'),
+        ],
+    ),
+    dict(
+        slug='how-to-get-a-qa-internship',
+        track='software-testing-qa',
+        published='2026-11-28',
+        updated='2026-11-28',
+        title='How to Get a QA Internship in 2026 (Testing Guide) | SkillMe',
+        description='How students get a QA or software testing internship: test design, bug reports, Playwright or '
+                    'Selenium, API testing, projects and interview questions.',
+        h1='How to get a QA internship in 2026: a software testing guide',
+        answer='To get a QA internship, learn how to design test cases and write clear bug reports, then add test '
+               'automation with Playwright or Selenium and API testing. Build a portfolio around a real public web app: '
+               'a test plan, real bug reports, an automated UI suite and an API suite running in CI. Publish it and '
+               'apply to QA, software testing and test automation intern roles. Most students can be ready in 6 to 10 '
+               'weeks.',
+        toc=[('roles', 'What a QA intern does'), ('skills', 'Skills you need'), ('plan', 'A step-by-step plan'),
+             ('projects', 'A portfolio that gets you shortlisted'), ('certs', 'Do you need ISTQB?'),
+             ('apply', 'Where to apply'), ('interview', 'Interview questions to prepare'),
+             ('mistakes', 'Mistakes to avoid'), ('faq', 'Questions and answers')],
+        sections=[
+            ('roles', 'What a QA intern actually does', '''
+        <p>QA (quality assurance) interns help a team find problems before users do. Typical work: reading
+        requirements, writing test cases, testing new features by hand, reporting bugs clearly, re-testing fixes,
+        and writing or maintaining automated tests.</p>
+        <p>Search for several titles: <strong>QA intern</strong>, <strong>software testing intern</strong>,
+        <strong>test automation intern</strong> and <strong>SDET intern</strong> (software development engineer in
+        test, which is more coding-heavy).</p>'''),
+            ('skills', 'Skills you need for a QA internship', '''
+        <ul>
+          <li><strong>Test design:</strong> happy path, edge cases and negative cases; equivalence partitioning and
+          boundary values.</li>
+          <li><strong>Bug reporting:</strong> clear steps to reproduce, expected vs actual result, evidence, and
+          severity vs priority.</li>
+          <li><strong>Browser developer tools:</strong> reading console errors and network requests.</li>
+          <li><strong>UI test automation:</strong> Playwright or Selenium with Python or JavaScript, reliable
+          locators, and no fixed sleeps.</li>
+          <li><strong>API testing:</strong> status codes, response schemas and error handling, with Python requests
+          or Postman.</li>
+          <li><strong>Basics around it:</strong> Git, a little SQL, and running tests in CI.</li>
+        </ul>'''),
+            ('plan', 'A step-by-step plan to get a QA internship', '''
+        <ol class="ig-steps">
+          <li><strong>Weeks 1–2: manual testing.</strong> Pick a public demo web app built for practice, write a test
+          plan and run it by hand.</li>
+          <li><strong>Weeks 2–3: bug reports.</strong> Report what you find with clear repro steps and evidence, and
+          keep a regression checklist.</li>
+          <li><strong>Weeks 3–6: UI automation.</strong> Automate your most important test cases with Playwright or
+          Selenium, and generate a readable report.</li>
+          <li><strong>Weeks 6–8: API tests and CI.</strong> Test the API layer and run both suites automatically on
+          every push.</li>
+          <li><strong>Publish the whole workflow</strong> on GitHub with a README, and post each milestone on LinkedIn
+          showing a real bug you found.</li>
+          <li><strong>Apply widely and practise interview questions.</strong></li>
+        </ol>'''),
+            ('projects', 'A QA portfolio that gets you shortlisted', '''
+        <p>One complete QA workflow on a real app is more convincing than many small scripts:</p>
+        <ul>
+          <li><strong>A test plan</strong> with scope, prioritised test cases and pass/fail criteria.</li>
+          <li><strong>Real bug reports</strong> with screenshots, console logs and justified severity and priority.</li>
+          <li><strong>An automated UI test suite</strong> with Playwright or Selenium, setup and teardown, reusable
+          helpers and a test report.</li>
+          <li><strong>An API test suite and a coverage report</strong> that maps tests back to the plan, all running
+          in CI.</li>
+        </ul>
+        <p>This is the QuestGuard project interns build in SkillMe's <a href="/internships/software-testing-qa">remote
+        QA internship</a>, one reviewed milestone a week over four weeks.</p>'''),
+            ('certs', 'Do you need an ISTQB certification for a QA internship?', '''
+        <p>No. The ISTQB Foundation Level certificate is widely known in testing and can help, especially in some
+        regions, but for interns a portfolio of real test cases, bug reports and automation counts for more. If you
+        study for it, the vocabulary it teaches is useful in interviews.</p>'''),
+            ('apply', 'Where to find QA internships', '''
+        <ul>
+          <li><strong>LinkedIn Jobs, Internshala and Wellfound:</strong> search "QA intern", "software testing
+          intern", "test automation intern" and "SDET intern".</li>
+          <li><strong>Software companies and testing service firms:</strong> both hire testers regularly, and service
+          firms often take interns in batches.</li>
+          <li><strong>Startups:</strong> many have no dedicated tester yet and value someone who can set up
+          automation.</li>
+          <li><strong>Open source:</strong> reproducing and reporting bugs well, or adding tests, gives you public
+          proof.</li>
+          <li><strong>Project-based remote internships:</strong> such as SkillMe's <a href="/internships/software-testing-qa">QA
+          internship</a>, open to students worldwide.</li>
+        </ul>'''),
+            ('interview', 'QA internship interview questions to prepare', '''
+        <ul>
+          <li>What is the difference between severity and priority? Give an example of high severity, low priority.</li>
+          <li>Write test cases for a login page. Include negative cases.</li>
+          <li>What is regression testing, and when do you run it?</li>
+          <li>Smoke testing vs sanity testing: what is the difference?</li>
+          <li>What makes an automated test flaky, and how do you fix it?</li>
+          <li>Which API responses would you check for a "create user" endpoint?</li>
+          <li>Walk me through a bug you found. How did you report it?</li>
+        </ul>'''),
+            ('mistakes', 'Mistakes that cost students QA internships', '''
+        <ul>
+          <li><strong>Vague bug reports.</strong> "It doesn't work" is not a bug report; steps, expected and actual
+          are.</li>
+          <li><strong>Only happy-path tests.</strong> Testers are hired to think about what can go wrong.</li>
+          <li><strong>Fixed sleeps in automation.</strong> Use proper waits and stable locators.</li>
+          <li><strong>Testing sites without permission.</strong> Practise on apps built for testing, or your own.</li>
+          <li><strong>No public portfolio.</strong> Put your plan, bugs and suites on GitHub.</li>
+        </ul>'''),
+        ],
+        cta_title='Build a complete QA portfolio in a remote internship',
+        cta_body='SkillMe\'s 4-week remote QA internship has you build a test plan, real bug reports, a UI automation '
+                 'suite and an API suite in CI, one reviewed milestone a week, open to students worldwide. Top '
+                 'performers earn a stipend of {stipend}.',
+        faq=[
+            ('Can I get a QA internship without coding?',
+             'You can start with manual testing, but most QA internships now expect some automation. Basic Python or '
+             'JavaScript for Playwright or Selenium makes you a much stronger candidate.'),
+            ('Is QA a good start for a career in tech?',
+             'Yes. QA teaches you how software is built and where it breaks. Many testers move into automation, SDET, '
+             'development or product roles later.'),
+            ('Playwright or Selenium: which should I learn?',
+             'Either is fine for an internship. Selenium is long established and common in job posts; Playwright is '
+             'newer and handles waiting more reliably. Learn one well and the other is easy to pick up.'),
+            ('What is an SDET internship?',
+             'SDET means Software Development Engineer in Test. It is a more coding-heavy QA role focused on building '
+             'test automation and tools.'),
+            ('Are there remote QA internships?',
+             'Yes. Testing web apps works well remotely, and project-based programmes such as SkillMe\'s QA internship '
+             'are fully remote and open to students in any country.'),
+        ],
+    ),
 ]
