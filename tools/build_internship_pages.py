@@ -1220,7 +1220,7 @@ def render_guide(g, track):
           </details>""")
     p.append(f"""
         </div>
-        <p class="ip-note">SkillMe is independent and is not affiliated with, endorsed by or sponsored by Amazon or Amazon Web Services. AWS and Amazon are trademarks of Amazon.com, Inc. or its affiliates.</p>
+        <p class="ip-note">{esc(g.get('note', 'SkillMe is an independent internship programme. Company and product names belong to their owners and do not imply a partnership or endorsement.'))}</p>
       </div>
     </section>
   </main>
