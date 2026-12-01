@@ -56,8 +56,25 @@ _cache: dict[tuple, tuple[float, dict]] = {}
 _transport: httpx.AsyncBaseTransport | None = None
 
 
+def _key() -> str:
+    return settings.datafast_api_key.strip()
+
+
 def is_configured() -> bool:
-    return bool(settings.datafast_api_key.strip())
+    """A df_ website key works alone; a dft_ account token also needs the website's id."""
+    key = _key()
+    if key.startswith("dft_"):
+        return bool(settings.datafast_website_id.strip())
+    return bool(key)
+
+
+def _range_params(start: str | None, end: str | None) -> dict[str, str]:
+    """Whole IST days as explicit timestamps. Some DataFast breakdowns (pages, devices, exit clicks,
+    goals) read a bare endAt date as 00:00 of that day and silently drop the last day, while others
+    include it, so plain dates would make the sections disagree."""
+    if not (start and end):
+        return {}
+    return {"startAt": f"{start}T00:00:00+05:30", "endAt": f"{end}T23:59:59.999+05:30"}
 
 
 def _interval(start: str | None, end: str | None) -> str:
@@ -120,9 +137,7 @@ async def website_report(start: str | None, end: str | None, fresh: bool = False
     if not fresh and hit and time.monotonic() - hit[0] < CACHE_TTL_SECONDS:
         return hit[1]
 
-    dated: dict[str, Any] = {"timezone": TIMEZONE}
-    if start and end:
-        dated.update(startAt=start, endAt=end)
+    dated: dict[str, Any] = {"timezone": TIMEZONE, **_range_params(start, end)}
 
     interval = _interval(start, end)
     calls: dict[str, tuple[str, dict]] = {
@@ -135,7 +150,11 @@ async def website_report(start: str | None, end: str | None, fresh: bool = False
     })
     calls["bots"][1]["interval"] = interval
 
-    headers = {"Authorization": f"Bearer {settings.datafast_api_key.strip()}", "Accept": "application/json"}
+    if _key().startswith("dft_"):
+        for _, params in calls.values():
+            params["websiteId"] = settings.datafast_website_id.strip()
+
+    headers = {"Authorization": f"Bearer {_key()}", "Accept": "application/json"}
     sem = asyncio.Semaphore(MAX_PARALLEL)
     async with httpx.AsyncClient(timeout=15.0, headers=headers, transport=_transport) as client:
         results = await asyncio.gather(*(_fetch(client, sem, p, q) for p, q in calls.values()))

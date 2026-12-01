@@ -25,8 +25,9 @@
     const params = ['ref', 'source', 'via'].filter(k => c[k]).map(k => `${k}=${c[k]}`).join(' · ');
     return [utm, params].filter(Boolean).join(' · ') || '(none)';
   };
-  const duration = s => {
-    s = Math.round(Number(s) || 0);
+  // DataFast reports avg_session_duration in milliseconds.
+  const duration = ms => {
+    const s = Math.round((Number(ms) || 0) / 1000);
     return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
   };
   const pct1 = v => (v === null || v === undefined) ? '—' : `${Math.round(Number(v) * 10) / 10}%`;
@@ -92,7 +93,9 @@
   }
 
   function sourcesSection(S) {
-    const pagesLabel = r => esc(r.path || rowLabel(r)) + (r.hostname ? ` <span class="an-bar-meta">${esc(r.hostname)}</span>` : '');
+    // Only name the hostname when the script runs on more than one (e.g. www and the apex domain).
+    const multiHost = new Set(rows(S.pages).map(r => r.hostname)).size > 1;
+    const pagesLabel = r => esc(r.path || rowLabel(r)) + (multiHost && r.hostname ? ` <span class="an-bar-meta">${esc(r.hostname)}</span>` : '');
     return anGrid(420,
       rankPanel('Top pages', 'Unique visitors per page', S.pages, { labelFn: pagesLabel }) +
       rankPanel('Referrers', 'Where visitors came from', S.referrers)) +
@@ -104,7 +107,11 @@
 
   function audienceSection(S) {
     const countryLabel = r => {
-      const img = typeof r.image === 'string' && r.image && !/^https?:/.test(r.image) && r.image.length <= 8 ? `${esc(r.image)} ` : '';
+      // DataFast sends a flag image URL (older responses used an emoji).
+      const im = typeof r.image === 'string' ? r.image : '';
+      const img = /^https:\/\//.test(im)
+        ? `<img src="${esc(im)}" alt="" width="18" height="12" loading="lazy" style="vertical-align:-1px;margin-right:6px;border-radius:2px;">`
+        : (im && im.length <= 8 ? `${esc(im)} ` : '');
       return img + esc(rowLabel(r));
     };
     return anGrid(300,

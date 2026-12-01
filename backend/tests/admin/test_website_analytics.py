@@ -63,8 +63,10 @@ async def test_report_has_every_section_and_sends_key_server_side(client, admin_
 
     assert all(req.headers["authorization"] == "Bearer df_test_key" for req in seen)
     by_path = {req.url.path: req.url.params for req in seen}
-    assert by_path["/api/v1/analytics/pages"]["startAt"] == "2026-11-01"
-    assert by_path["/api/v1/analytics/pages"]["endAt"] == "2026-11-30"
+    # Whole IST days as timestamps: some breakdowns drop the last day when given a bare endAt date.
+    assert by_path["/api/v1/analytics/pages"]["startAt"] == "2026-11-01T00:00:00+05:30"
+    assert by_path["/api/v1/analytics/pages"]["endAt"] == "2026-11-30T23:59:59.999+05:30"
+    assert "websiteId" not in by_path["/api/v1/analytics/pages"]
     assert "startAt" not in by_path["/api/v1/analytics/realtime"]
     assert by_path["/api/v1/analytics/timeseries"]["interval"] == "day"
 
@@ -91,3 +93,15 @@ async def test_cached_until_fresh(client, admin_headers, datafast):
 async def test_bad_dates_rejected(client, admin_headers, datafast):
     assert (await client.get(f"{URL}?from=nope&to=2026-11-30", headers=admin_headers)).status_code == 400
     assert (await client.get(f"{URL}?from=2026-12-01&to=2026-11-01", headers=admin_headers)).status_code == 400
+
+
+async def test_account_token_needs_website_id(client, admin_headers, datafast, monkeypatch):
+    seen, _ = datafast
+    monkeypatch.setattr(settings, "datafast_api_key", "dft_account_token")
+    monkeypatch.setattr(settings, "datafast_website_id", "")
+    assert (await client.get(URL, headers=admin_headers)).json() == {"configured": False}
+
+    monkeypatch.setattr(settings, "datafast_website_id", "6b0e648774b878166570a25b")
+    d = (await client.get(URL, headers=admin_headers)).json()
+    assert d["configured"] is True
+    assert seen and all(req.url.params["websiteId"] == "6b0e648774b878166570a25b" for req in seen)
