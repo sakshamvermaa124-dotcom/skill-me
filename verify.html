@@ -2,6 +2,12 @@
 <html lang="en" data-theme="light" class="no-js">
 <head>
   <meta charset="UTF-8" />
+  <script>
+    // Offer-letter links carry a private ?ref= code, and DataFast analytics reports any ?ref= as the
+    // traffic source. Rename it to ?oref= before the analytics script runs; emailed links and printed
+    // QR codes that still use ?ref= keep working.
+    (function () { try { var u = new URL(location.href), r = u.searchParams.get('ref'); if (r !== null) { u.searchParams.delete('ref'); u.searchParams.set('oref', r); history.replaceState(history.state, '', u.pathname + u.search + u.hash); } } catch (e) {} })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
   <!-- Primary SEO Meta Tags -->
@@ -606,11 +612,11 @@
       let s = String(raw || '').trim();
 
       // A pasted verification link, e.g. the one inside a QR code.
-      if (/[?&](offer|ref|cert_id|id)=/i.test(s)) {
+      if (/[?&](offer|o?ref|cert_id|id)=/i.test(s)) {
         try {
           const p = new URL(s, window.location.origin).searchParams;
           const offer = (p.get('offer') || '').trim();
-          const ref = (p.get('ref') || '').trim();
+          const ref = (p.get('oref') || p.get('ref') || '').trim();
           if (offer && ref) return { type: 'offer', studentId: offer, ref };
           const c = (p.get('cert_id') || p.get('id') || '').trim();
           if (c) s = c;
@@ -796,8 +802,8 @@
         if (seq !== verifySeq) return;
         const offerCode = d.offer_code || code || '';
         if (offerCode) input.value = offerCode;
-        syncUrl({ offer: studentId, ref });
-        showOfferVerified(d, { offerCode, shareLink: buildUrl({ offer: studentId, ref }) });
+        syncUrl({ offer: studentId, oref: ref });
+        showOfferVerified(d, { offerCode, shareLink: buildUrl({ offer: studentId, oref: ref }) });
       } catch (e) {
         if (seq !== verifySeq) return;
         showNetworkError('offer');
@@ -1129,13 +1135,13 @@
 
     // ─── Deep links ──────────────────────────────────────────────────
     //   ?cert_id=SM-…           certificate (also ?id= when it is a certificate ID)
-    //   ?offer=<id>&ref=<ref>   offer letter / HOD pack QR code
+    //   ?offer=<id>&ref=<ref>   offer letter / HOD pack QR code (renamed to ?oref= on load, see <head>)
     //   ?offer_id=OF-…          offer letter by its printed Offer ID
     //   ?type=offer             open with the offer-letter tab selected
     (function initFromUrl() {
       const params = new URLSearchParams(window.location.search);
       const offer = (params.get('offer') || '').trim();
-      const ref = (params.get('ref') || '').trim();
+      const ref = (params.get('oref') || params.get('ref') || '').trim();
       const offerId = (params.get('offer_id') || '').trim();
       const idParam = (params.get('id') || '').trim();
       const certId = (params.get('cert_id') || (CERT_ID_RE.test(idParam.toUpperCase()) ? idParam : '')).trim();

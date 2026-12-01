@@ -2,6 +2,12 @@
 <html lang="en" data-theme="light" class="no-js">
 <head>
   <meta charset="UTF-8">
+  <script>
+    // Offer-letter links carry a private ?ref= code, and DataFast analytics reports any ?ref= as the
+    // traffic source. Rename it to ?oref= before the analytics script runs; emailed links and printed
+    // QR codes that still use ?ref= keep working.
+    (function () { try { var u = new URL(location.href), r = u.searchParams.get('ref'); if (r !== null) { u.searchParams.delete('ref'); u.searchParams.set('oref', r); history.replaceState(history.state, '', u.pathname + u.search + u.hash); } } catch (e) {} })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Official Internship Offer &amp; HOD NOC Verification Pack — SkillMe</title>
   <meta name="description" content="Official Internship Offer Letter and College HOD / TPO NOC Compliance Verification Pack — SkillMe Open Source Program.">
@@ -849,7 +855,7 @@
     let studentName = urlParams.get('name') || localStorage.getItem('student_name') || "";
     let domainName  = urlParams.get('domain') || localStorage.getItem('student_domain') || "";
     let studentId   = urlParams.get('student_id') || urlParams.get('id') || "";
-    let offerRef    = urlParams.get('ref') || "";
+    let offerRef    = urlParams.get('oref') || urlParams.get('ref') || "";
     let collegeName = urlParams.get('college') || localStorage.getItem('student_college') || "";
     let joiningDate = null;      // enrollment start date from the backend, once known
     let offerCode = "";          // typeable Offer ID (OF-0812-A1B2-C3D4-E5F6), once verified
