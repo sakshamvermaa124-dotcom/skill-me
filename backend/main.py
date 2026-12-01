@@ -174,11 +174,17 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
 @app.exception_handler(Exception)
 async def global_exception_handler(request, exc):
     logger.error(f"Unhandled exception on {request.method} {request.url.path}: {exc}", exc_info=True)
-    from fastapi.responses import JSONResponse
+    # Generic message only: exception text can contain SQL, file paths or config values.
+    # This handler runs outside CORSMiddleware, so echo the origin ourselves (allowed origins only),
+    # otherwise the browser hides the response and the frontend shows a network error instead.
+    headers = {}
+    origin = request.headers.get("origin")
+    if origin and ("*" in _cors_origins or origin in _cors_origins):
+        headers = {"Access-Control-Allow-Origin": origin, "Access-Control-Allow-Credentials": "true", "Vary": "Origin"}
     return JSONResponse(
         status_code=500,
-        content={"detail": f"Server Error: {str(exc)}"},
-        headers={"Access-Control-Allow-Origin": "*"}
+        content={"detail": "Something went wrong on our side. Please try again in a moment."},
+        headers=headers,
     )
 
 # Mount routers
@@ -265,9 +271,8 @@ async def health():
     try:
         await db.execute("SELECT 1")
         db_ok = True
-    except Exception:
-        # Fallback to connected if db object exists
-        db_ok = True
+    except Exception as exc:
+        logger.warning("Health check: database unreachable: %s", exc)
 
     return {
         "status": "healthy" if db_ok else "degraded",
@@ -275,6 +280,30 @@ async def health():
     }
 
 
-# Serve static assets (CSS, JS, images) from root fallback
-if FRONTEND_DIR.exists():
-    app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
+class _FrontendStaticFiles(StaticFiles):
+    """Serves only public web assets. Never dotfiles (.env, .git), server code or other repo folders."""
+
+    _BLOCKED_DIRS = {"backend", "archive", "tools", "brag-output", "node_modules", "SkillMe-Intern-Tasks"}
+    _ALLOWED_EXT = {
+        ".html", ".css", ".js", ".mjs", ".map", ".json", ".txt", ".xml", ".webmanifest",
+        ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".avif", ".ico",
+        ".woff", ".woff2", ".ttf", ".otf", ".mp4", ".webm", ".mp3", ".pdf",
+    }
+
+    async def get_response(self, path: str, scope):
+        parts = [p for p in path.replace("\\", "/").split("/") if p]
+        last = parts[-1] if parts else ""
+        if (
+            any(p.startswith(".") for p in parts)
+            or (parts and parts[0] in self._BLOCKED_DIRS)
+            or ("." in last and Path(last).suffix.lower() not in self._ALLOWED_EXT)
+        ):
+            raise HTTPException(status_code=404, detail="Not Found")
+        return await super().get_response(path, scope)
+
+
+# Serve the frontend's static assets — only when the frontend is actually next to the backend
+# (local dev). In the production container FRONTEND_DIR is "/", and mounting it exposed the
+# whole filesystem, server source included. Production serves the frontend from Vercel.
+if (FRONTEND_DIR / "index.html").is_file():
+    app.mount("/", _FrontendStaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")
