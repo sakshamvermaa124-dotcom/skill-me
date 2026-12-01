@@ -61,7 +61,13 @@ export default function middleware(request: Request, context?: unknown) {
       headers,
       body,
       signal: AbortSignal.timeout(1500),
-    }).catch(() => {});
+    })
+      .then(async (res) => {
+        // One line per crawler hit (humans never reach here) so Vercel logs show delivery.
+        const reply = await res.json().catch(() => ({}));
+        console.log(`datafast-crawl ${res.status} ${reply.reason || (reply.tracked ? "tracked" : "")} ${url.pathname}`);
+      })
+      .catch((err) => console.log(`datafast-crawl error ${err?.name || err} ${url.pathname}`));
 
     resolveWaitUntil(context)?.(send);
   } catch {
