@@ -36,8 +36,22 @@ function anReadFilters() {
   an.f.test = !!(document.getElementById('an-test') || {}).checked;
   if (an.f.range === 'custom') { an.f.from = v('an-from'); an.f.to = v('an-to'); }
   else if (an.f.range === 'all') { an.f.from = ''; an.f.to = ''; }
+  else if (AN_PRESETS[an.f.range]) { [an.f.from, an.f.to] = AN_PRESETS[an.f.range](); }
   else { an.f.from = anIstDate(Number(an.f.range) - 1); an.f.to = anIstDate(0); }
 }
+
+// Named ranges in the date dropdown, as [from, to] IST dates. Numeric values are "last N days".
+const AN_PRESETS = {
+  today: () => [anIstDate(0), anIstDate(0)],
+  yesterday: () => [anIstDate(1), anIstDate(1)],
+  month: () => { const t = anIstDate(0); return [`${t.slice(0, 8)}01`, t]; },
+  last_month: () => {
+    const d = anIstToday();
+    const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 0)); // last day of previous month
+    const iso = end.toISOString().slice(0, 10);
+    return [`${iso.slice(0, 8)}01`, iso];
+  },
+};
 
 function anQuery(extra = {}) {
   const p = new URLSearchParams();
