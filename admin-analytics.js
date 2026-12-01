@@ -13,7 +13,7 @@ const an = {
   req: 0,
 };
 
-const AN_TABS = ['overview', 'funnel', 'acquisition', 'geography', 'domains', 'payments', 'engagement', 'quality'];
+const AN_TABS = ['overview', 'funnel', 'acquisition', 'geography', 'domains', 'payments', 'engagement', 'website', 'quality'];
 const num = n => Number(n || 0).toLocaleString('en-IN');
 const pctTxt = v => (v === null || v === undefined) ? '—' : `${v}%`;
 const dayTxt = v => (v === null || v === undefined) ? '—' : `${v}d`;
@@ -93,7 +93,7 @@ async function loadAnalytics(fresh = false) {
       throw new Error('The backend is still running the previous version. Deploy the latest backend to Cloud Run, then press Refresh.');
     }
     an.data = data;
-    if (fresh === true) { an.quality = null; an.payments = null; }
+    if (fresh === true) { an.quality = null; an.payments = null; if (window.anWebsiteInvalidate) window.anWebsiteInvalidate(); }
     const o = data.options || {};
     anFillSelect('an-domain', (o.domains || []).map(([k, l]) => [k, l]), 'All tracks');
     anFillSelect('an-source', (o.sources || []).map(s => [s, s]), 'All sources');
@@ -142,7 +142,7 @@ async function anRender() {
   const d = an.data;
   const views = {
     overview: anOverview, funnel: anFunnel, acquisition: anAcquisition, geography: (x) => window.anGeography(x), domains: anDomains,
-    payments: anPayments, engagement: anEngagement, quality: anQuality,
+    payments: anPayments, engagement: anEngagement, website: () => window.anWebsite(), quality: anQuality,
   };
   body.innerHTML = '';
   const out = await views[an.tab](d);

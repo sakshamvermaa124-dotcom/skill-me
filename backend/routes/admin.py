@@ -8,13 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from pydantic import BaseModel, Field
 import logging
 import time
-from datetime import datetime
+from datetime import date, datetime
 from middleware.auth import require_admin
 from services.enrollment_service import enrollment_service
 from services.submission_service import submission_service, SCORE_PER_APPROVAL
 from services.urgent_request_service import urgent_request_service
 from services.email_service import email_service
-from services import analytics_service
+from services import analytics_service, datafast_service
 from db.database import db
 from config import settings
 
@@ -1050,6 +1050,28 @@ async def analytics_students(
             students, _filters(date_from, date_to, domain, source, campaign, include_test, country), stage, page, limit, q)
     except KeyError:
         raise HTTPException(status_code=400, detail=f"Unknown stage '{stage}'")
+
+
+@router.get("/analytics/website", summary="Website traffic, sources and AI crawler traffic from DataFast")
+async def analytics_website(
+    fresh: bool = False,
+    date_from: str | None = Query(None, alias="from", description="IST date, YYYY-MM-DD"),
+    date_to: str | None = Query(None, alias="to", description="IST date, YYYY-MM-DD"),
+    _: str = Depends(require_admin),
+):
+    """Every DataFast report for the range in one response (see services/datafast_service.py).
+    No range = all time. Returns {"configured": false} until DATAFAST_API_KEY is set."""
+    try:
+        start = date.fromisoformat(date_from).isoformat() if date_from else None
+        end = date.fromisoformat(date_to).isoformat() if date_to else None
+    except ValueError:
+        raise HTTPException(status_code=400, detail="from/to must be YYYY-MM-DD dates")
+    if bool(start) != bool(end):
+        start = start or end
+        end = end or start
+    if start and end and start > end:
+        raise HTTPException(status_code=400, detail="'from' must be on or before 'to'")
+    return await datafast_service.website_report(start, end, fresh=fresh)
 
 
 @router.get("/analytics/data-quality", summary="Inconsistent records and metric validation warnings")

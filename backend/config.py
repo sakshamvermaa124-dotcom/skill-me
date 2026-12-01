@@ -63,6 +63,10 @@ class Settings(BaseSettings):
     # Comma-separated list of allowed CORS origins.
     allowed_origins: str = "*"
 
+    # DataFast website API key (df_..., DataFast → Website settings → API). Read-only analytics for
+    # the admin "Website" tab; empty = that tab shows setup instructions instead of data.
+    datafast_api_key: str = ""
+
     # ── Razorpay (Payment Gateway) ──────────────
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
