@@ -238,17 +238,34 @@
         <select class="filter-select" id="country-filter" aria-label="Filter by country" onchange="filterStudents()">
           <option value="">All countries</option>
         </select>
+        <select class="filter-select" id="students-page-size" aria-label="Students per page" onchange="setStudentsPageSize(this.value)" style="min-width:0;">
+          <option value="15">15 / page</option>
+          <option value="50">50 / page</option>
+          <option value="100">100 / page</option>
+        </select>
         <button class="btn btn-ghost btn-sm" onclick="loadStudents()" aria-label="Refresh students">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
             <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
           </svg>
         </button>
       </div>
+
+      <!-- Bulk action bar (shown once a student is ticked) -->
+      <div id="students-bulk-bar" style="display:none;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 18px;margin-bottom:16px;background:var(--accent-wash);border:1px solid var(--accent-line);border-radius:12px;">
+        <span id="students-selected-count" style="font-size:0.85rem;font-weight:600;color:var(--text-primary);">0 selected</span>
+        <button class="btn btn-ghost btn-sm" id="students-select-matching" style="display:none;" onclick="selectAllMatchingStudents()"></button>
+        <button class="btn btn-sm btn-tone-accent" onclick="bulkStudentAction('shortlisted')">Shortlist</button>
+        <button class="btn btn-sm btn-tone-ok" onclick="bulkStudentAction('enrolled')">Enroll</button>
+        <button class="btn btn-sm btn-tone-danger" onclick="bulkStudentAction('dropped')">Drop</button>
+        <button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="clearStudentSelection()">Clear</button>
+      </div>
+
       <div class="panel">
         <div class="table-wrap">
           <table id="students-table">
             <thead>
               <tr>
+                <th style="width:36px;"><input type="checkbox" id="students-select-all" aria-label="Select every student on this page" onchange="toggleSelectPageStudents(this.checked)" /></th>
                 <th>Student</th>
                 <th>Email</th>
                 <th>Country</th>
@@ -259,7 +276,7 @@
               </tr>
             </thead>
             <tbody id="students-tbody">
-              <tr><td colspan="7"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>
+              <tr><td colspan="8"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>
             </tbody>
           </table>
         </div>
@@ -504,6 +521,7 @@
               <option value="">All Status</option>
               <option value="sent">Sent ✅</option>
               <option value="failed">Failed ❌</option>
+              <option value="queued">Queued / retrying ⏳</option>
             </select>
           </div>
           <div id="email-log-stats" style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;"></div>
@@ -758,8 +776,8 @@
 </div>
 
 <script src="config.js?v=a6d0001538" defer></script>
-<script src="admin.js?v=b1f0c5925f" defer></script>
-<script src="admin-email.js?v=64b3c98816" defer></script>
+<script src="admin.js?v=e0ebcb31d4" defer></script>
+<script src="admin-email.js?v=43c0a85d46" defer></script>
 <script src="admin-recovery.js?v=f85f90e16f" defer></script>
 <script src="admin-geo.js?v=ad65a779fe" defer></script>
 <script src="admin-analytics.js?v=1095ecbe4e" defer></script>

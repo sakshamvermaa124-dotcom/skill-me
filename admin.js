@@ -41,7 +41,16 @@ let appStarted = false;
 
 const STUDENTS_PAGE_SIZE = 15;
 // Server-side paginated lists — only one page (15 rows) is ever in memory/DOM.
-const studentsState = { page: 1, q: '', status: '', country: '', total: 0, totalPages: 1 };
+const STUDENTS_PAGE_SIZES = [15, 50, 100];
+const studentsState = {
+  page: 1, q: '', status: '', country: '', total: 0, totalPages: 1,
+  limit: STUDENTS_PAGE_SIZES.includes(Number(localStorage.getItem('skillme_admin_students_page_size')))
+    ? Number(localStorage.getItem('skillme_admin_students_page_size')) : STUDENTS_PAGE_SIZE,
+};
+// Bulk selection on the Students page: explicit ids (kept across pages), or "every student
+// matching the current filters" (studentsAllMatching) — the server resolves that list itself.
+const selectedStudentIds = new Set();
+let studentsAllMatching = false;
 const alumniState   = { page: 1, q: '', total: 0, totalPages: 1 };
 
 const PAGE_META = {
@@ -493,10 +502,12 @@ async function loadStudents(silent = false) {
   const tbody = document.getElementById('students-tbody');
   if (!tbody) return;
   if (!silent) {
-    tbody.innerHTML = `<tr><td colspan="7"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>`;
   }
+  const sizeSel = document.getElementById('students-page-size');
+  if (sizeSel) sizeSel.value = String(studentsState.limit);
   const reqId = ++_studentsReq;
-  const params = new URLSearchParams({ page: studentsState.page, limit: STUDENTS_PAGE_SIZE, paid: 'false' });
+  const params = new URLSearchParams({ page: studentsState.page, limit: studentsState.limit, paid: 'false' });
   if (studentsState.status) params.set('status', studentsState.status);
   if (studentsState.q) params.set('q', studentsState.q);
   if (studentsState.country) params.set('country', studentsState.country);
@@ -516,9 +527,17 @@ async function loadStudents(silent = false) {
   } catch(e) {
     if (reqId !== _studentsReq) return;
     if (!silent) {
-      tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="empty-state-text">${esc(e.message)}</div></div></td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state"><div class="empty-state-text">${esc(e.message)}</div></div></td></tr>`;
     }
   }
+}
+
+function setStudentsPageSize(value) {
+  const n = Number(value);
+  studentsState.limit = STUDENTS_PAGE_SIZES.includes(n) ? n : STUDENTS_PAGE_SIZE;
+  localStorage.setItem('skillme_admin_students_page_size', String(studentsState.limit));
+  studentsState.page = 1;
+  loadStudents();
 }
 
 function goToStudentsPage(page) {
@@ -532,6 +551,7 @@ function filterStudents() {
   studentsState.status = document.getElementById('status-filter')?.value || '';
   studentsState.country = document.getElementById('country-filter')?.value || '';
   studentsState.page = 1;
+  clearStudentSelection(); // a selection belongs to the view it was made in
   _debouncedStudentSearch();
 }
 
@@ -543,6 +563,7 @@ function showStudentsWithStatus(status) {
   studentsState.status = status;
   studentsState.country = '';
   studentsState.page = 1;
+  clearStudentSelection();
   navigate('students');
 }
 function showApplicationsToReview() { showStudentsWithStatus('applied'); }
@@ -550,11 +571,13 @@ function showApplicationsToReview() { showStudentsWithStatus('applied'); }
 function renderStudents(students) {
   const tbody = document.getElementById('students-tbody');
   if (!students.length) {
-    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="empty-state-icon">🔍</div><div class="empty-state-text">No students found</div></div></td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state"><div class="empty-state-icon">🔍</div><div class="empty-state-text">No students found</div></div></td></tr>`;
+    updateStudentsBulkBar();
     return;
   }
   tbody.innerHTML = students.map(s => `
     <tr>
+      <td><input type="checkbox" class="student-row-check" data-id="${Number(s.id)}" aria-label="Select ${esc(s.first_name)} ${esc(s.last_name)}" ${studentsAllMatching || selectedStudentIds.has(s.id) ? 'checked' : ''} onchange="toggleStudentSelected(${Number(s.id)}, this.checked)" /></td>
       <td>
         <div style="display:flex;align-items:center;gap:10px;">
           <div class="avatar">${esc(((s.first_name || '?')[0] || '?').toUpperCase())}</div>
@@ -571,6 +594,167 @@ function renderStudents(students) {
       <td style="color:var(--text-muted);font-size:0.82rem;">${fmtDate(s.created_at)}</td>
       <td>${studentActions(s)}</td>
     </tr>`).join('');
+  updateStudentsBulkBar();
+}
+
+// ─── STUDENTS: BULK SELECTION & ACTIONS ───
+function toggleStudentSelected(id, checked) {
+  if (studentsAllMatching) {
+    // Unticking one row out of "all matching" falls back to an explicit list of what's visible
+    studentsAllMatching = false;
+    selectedStudentIds.clear();
+    allStudents.forEach(s => selectedStudentIds.add(s.id));
+  }
+  if (checked) selectedStudentIds.add(id);
+  else selectedStudentIds.delete(id);
+  updateStudentsBulkBar();
+}
+
+function toggleSelectPageStudents(checked) {
+  studentsAllMatching = false;
+  allStudents.forEach(s => checked ? selectedStudentIds.add(s.id) : selectedStudentIds.delete(s.id));
+  document.querySelectorAll('.student-row-check').forEach(cb => { cb.checked = checked; });
+  updateStudentsBulkBar();
+}
+
+function selectAllMatchingStudents() {
+  studentsAllMatching = true;
+  document.querySelectorAll('.student-row-check').forEach(cb => { cb.checked = true; });
+  updateStudentsBulkBar();
+}
+
+function clearStudentSelection() {
+  studentsAllMatching = false;
+  selectedStudentIds.clear();
+  document.querySelectorAll('.student-row-check').forEach(cb => { cb.checked = false; });
+  updateStudentsBulkBar();
+}
+
+function studentSelectionCount() {
+  return studentsAllMatching ? studentsState.total : selectedStudentIds.size;
+}
+
+function updateStudentsBulkBar() {
+  const bar = document.getElementById('students-bulk-bar');
+  if (!bar) return;
+  const count = studentSelectionCount();
+  const pageAllSelected = allStudents.length > 0 && allStudents.every(s => studentsAllMatching || selectedStudentIds.has(s.id));
+  const headerCb = document.getElementById('students-select-all');
+  if (headerCb) headerCb.checked = pageAllSelected;
+  if (!count) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+  const countEl = document.getElementById('students-selected-count');
+  if (countEl) {
+    countEl.textContent = studentsAllMatching
+      ? `All ${count.toLocaleString()} matching students selected`
+      : `${count.toLocaleString()} selected`;
+  }
+  // Gmail-style: once the whole page is ticked, offer to extend to every matching student
+  const more = document.getElementById('students-select-matching');
+  if (more) {
+    const offer = !studentsAllMatching && pageAllSelected && studentsState.total > allStudents.length;
+    more.style.display = offer ? '' : 'none';
+    if (offer) more.textContent = `Select all ${studentsState.total.toLocaleString()} matching`;
+  }
+}
+
+// Brevo credits left today across all accounts that still have quota; null if unknown.
+async function emailCreditsLeft() {
+  try {
+    const data = await api('/api/admin/email/quota');
+    return (data.accounts || []).filter(a => !a.exhausted)
+      .reduce((sum, a) => sum + (Number(a.credits_left) || 0), 0);
+  } catch (_) {
+    return null;
+  }
+}
+
+const BULK_STUDENT_LABELS = {
+  shortlisted: { verb: 'Shortlist', ing: 'Shortlisting', done: 'Shortlisted', email: 'a shortlist email' },
+  enrolled:    { verb: 'Enroll',    ing: 'Enrolling',    done: 'Enrolled',    email: 'an offer letter' },
+  dropped:     { verb: 'Drop',      ing: 'Dropping',     done: 'Dropped',     email: null },
+};
+
+let _bulkStudentsRunning = false;
+async function bulkStudentAction(target) {
+  const L = BULK_STUDENT_LABELS[target];
+  const count = studentSelectionCount();
+  if (!L || !count || _bulkStudentsRunning) return;
+  const who = `${studentsAllMatching ? 'up to ' : ''}${count.toLocaleString()} student${count !== 1 ? 's' : ''}`;
+
+  let msg = `${L.verb} ${who}?`;
+  if (L.email) {
+    const credits = await emailCreditsLeft();
+    msg += `\n\nEach one gets ${L.email} (up to ${count.toLocaleString()} emails).`;
+    if (credits !== null) {
+      msg += ` Brevo credits left today: ${credits.toLocaleString()}.`;
+      if (count > credits) {
+        msg += `\n\n⚠️ That is more than today's credits. The status changes will still go through, but emails past the limit fail. Resend them from the email logs after the quota resets (05:30 IST).`;
+      }
+    }
+  } else {
+    msg += `\n\nTheir progress, payments and certificates are kept — you can re-enroll them later.`;
+  }
+  msg += `\n\nStudents already past this step are skipped.`;
+  if (!confirm(msg)) return;
+
+  _bulkStudentsRunning = true;
+  const bar = document.getElementById('students-bulk-bar');
+  const buttons = bar ? [...bar.querySelectorAll('button')] : [];
+  buttons.forEach(b => { b.disabled = true; });
+  const countEl = document.getElementById('students-selected-count');
+  const progress = (n) => { if (countEl) countEl.textContent = `${L.ing}… ${n.toLocaleString()} done`; };
+  progress(0);
+
+  let updated = 0;
+  let skipped = 0;
+  const failed = new Map(); // student_id → error (de-duped across rounds)
+  const absorb = (r) => {
+    updated += r.updated || 0;
+    skipped += (r.skipped || []).length;
+    (r.failed || []).forEach(f => failed.set(f.student_id, f.error));
+    progress(updated);
+  };
+  const CHUNK = 100; // = BULK_STUDENTS_MAX on the server
+  try {
+    if (studentsAllMatching) {
+      const filter = {
+        status: studentsState.status || null,
+        q: studentsState.q || null,
+        country: studentsState.country || null,
+        paid: false, // the Students page never shows alumni
+      };
+      // The server handles CHUNK per call and reports how many still match; stop when done
+      // or when a round makes no progress (e.g. only failing students are left).
+      for (let round = 0; round < 200; round++) {
+        const r = await api('/api/admin/students/bulk-status', {
+          method: 'POST', body: JSON.stringify({ status: target, filter }),
+        });
+        absorb(r);
+        if (!r.remaining || !r.updated) break;
+      }
+    } else {
+      const ids = [...selectedStudentIds];
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const r = await api('/api/admin/students/bulk-status', {
+          method: 'POST', body: JSON.stringify({ status: target, student_ids: ids.slice(i, i + CHUNK) }),
+        });
+        absorb(r);
+      }
+    }
+    const parts = [`${L.done} ${updated.toLocaleString()} student${updated !== 1 ? 's' : ''}`];
+    if (skipped) parts.push(`${skipped.toLocaleString()} skipped (already past this step)`);
+    if (failed.size) parts.push(`${failed.size} failed`);
+    toast(parts.join(' · '), failed.size ? 'error' : 'success');
+    if (failed.size) console.warn('Bulk student action failures:', Object.fromEntries(failed));
+  } catch (e) {
+    toast(`${L.verb} stopped after ${updated.toLocaleString()} student${updated !== 1 ? 's' : ''}: ${e.message}`, 'error');
+  } finally {
+    _bulkStudentsRunning = false;
+    buttons.forEach(b => { b.disabled = false; });
+    clearStudentSelection();
+    refreshStudentViews();
+  }
 }
 
 // ─── ALUMNI ───
@@ -1138,12 +1322,27 @@ function updateSubmissionsBulkBar() {
   }
 }
 
+// After a single review, update just that row — no full reload, so scroll position and the
+// rest of the selection survive while working down a long queue.
+function markSubmissionReviewed(id, status) {
+  const filter = document.getElementById('submission-status-filter')?.value || 'pending';
+  selectedSubmissionIds.delete(id);
+  if (filter && filter !== status) {
+    allSubmissions = allSubmissions.filter(s => s.id !== id);
+  } else {
+    const row = allSubmissions.find(s => s.id === id);
+    if (row) row.status = status;
+  }
+  renderSubmissions(allSubmissions);
+  updateSubmissionsBulkBar();
+  loadStats(true);
+}
+
 async function approveSubmission(id) {
   try {
     await api(`/api/admin/submissions/${id}/approve`, { method: 'POST', body: JSON.stringify({}) });
     toast('Submission approved');
-    loadSubmissions();
-    loadStats(true);
+    markSubmissionReviewed(id, 'approved');
   } catch(e) {
     toast(e.message, 'error');
   }
@@ -1165,8 +1364,7 @@ async function rejectSubmission(id) {
   try {
     await api(`/api/admin/submissions/${id}/reject`, { method: 'POST', body: JSON.stringify({ admin_note: adminNote }) });
     toast('Submission rejected');
-    loadSubmissions();
-    loadStats(true);
+    markSubmissionReviewed(id, 'rejected');
   } catch(e) {
     toast(e.message, 'error');
   }

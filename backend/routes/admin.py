@@ -13,7 +13,7 @@ from middleware.auth import require_admin
 from services.enrollment_service import enrollment_service
 from services.submission_service import submission_service, SCORE_PER_APPROVAL
 from services.urgent_request_service import urgent_request_service
-from services.email_service import email_service
+from services.email_service import email_service, queue_emails, drain_outbox
 from services import analytics_service, datafast_service
 from db.database import db
 from config import settings
@@ -34,6 +34,32 @@ STUDENTS_MAX_PAGE_SIZE = 100
 
 class UpdateStudentStatusRequest(BaseModel):
     status: str = Field(..., description="New status: applied | shortlisted | enrolled | completed | dropped")
+
+
+class StudentFilter(BaseModel):
+    """Same filters as GET /students — lets a bulk action target 'everyone matching this view'."""
+    status: str | None = None
+    q: str | None = None
+    country: str | None = None
+    paid: bool | None = None
+
+
+class BulkStudentStatusRequest(BaseModel):
+    status: str = Field(..., description="Target status: shortlisted | enrolled | dropped")
+    student_ids: list[int] | None = Field(None, description="Explicit students to update")
+    filter: StudentFilter | None = Field(None, description="Or: every student matching these filters")
+
+
+# Bulk actions and which current statuses each one applies to. Anything else is skipped, so
+# "everyone matching" never re-processes students who are already in (or past) the target state.
+BULK_STUDENT_SOURCES = {
+    "shortlisted": ("applied",),
+    "enrolled": ("applied", "shortlisted", "dropped"),
+    "dropped": ("applied", "shortlisted", "enrolled", "completed"),
+}
+# Each enroll is several DB round-trips, so one request handles at most this many; the panel
+# calls again until nothing is left.
+BULK_STUDENTS_MAX = 100
 
 
 class ReviewSubmissionRequest(BaseModel):
@@ -147,6 +173,19 @@ async def get_stats(_: str = Depends(require_admin)):
 # Enrollment
 # ──────────────────────────────────────────────
 
+async def _queue_email(background_tasks: BackgroundTasks | None, send, **kwargs) -> None:
+    """Store a lifecycle email in the durable outbox before the response goes out, then make sure
+    the outbox is drained right after it. Stored emails survive a restart (see drain_outbox)."""
+    try:
+        with queue_emails():
+            await send(**kwargs)
+    except Exception as e:
+        logger.error(f"Could not queue {getattr(send, '__name__', 'email')} for {kwargs.get('email')}: {e}",
+                     exc_info=True)
+    if background_tasks is not None and not any(t.func is drain_outbox for t in background_tasks.tasks):
+        background_tasks.add_task(drain_outbox)
+
+
 async def _enroll_and_notify(student_id: int, background_tasks: BackgroundTasks) -> dict:
     """Enroll a student and queue the offer letter. Raises ValueError on invalid state."""
     result = await enrollment_service.enroll_student(student_id)
@@ -154,7 +193,8 @@ async def _enroll_and_notify(student_id: int, background_tasks: BackgroundTasks)
         "SELECT first_name, last_name, email FROM students WHERE id = ?", (student_id,)
     )
     if student:
-        background_tasks.add_task(
+        await _queue_email(
+            background_tasks,
             email_service.send_offer_letter,
             first_name=student["first_name"],
             last_name=student["last_name"],
@@ -221,6 +261,34 @@ async def list_name_changes(
     return await list_changes((q or "").strip() or None, max(1, page), limit)
 
 
+_PAID_EXISTS = "EXISTS (SELECT 1 FROM payments p WHERE p.student_id = s.id AND p.status = 'paid')"
+
+
+def _student_conditions(status: str | None, q: str | None, country: str | None,
+                        paid: bool | None) -> tuple[list[str], list]:
+    """WHERE conditions (over `students s`) shared by the student list and bulk actions."""
+    conditions: list[str] = []
+    params: list = []
+    if status:
+        conditions.append("s.status = ?")
+        params.append(status)
+    if country:
+        conditions.append("s.country = ?")
+        params.append(country.strip().upper())
+    if q and q.strip():
+        like = f"%{q.strip().lower()}%"
+        conditions.append(
+            "(LOWER(s.first_name || ' ' || s.last_name) LIKE ? OR LOWER(s.email) LIKE ?"
+            " OR LOWER(COALESCE(s.college, '')) LIKE ? OR LOWER(COALESCE(s.domain, '')) LIKE ?)"
+        )
+        params.extend([like, like, like, like])
+    if paid is True:
+        conditions.append(_PAID_EXISTS)
+    elif paid is False:
+        conditions.append(f"NOT {_PAID_EXISTS}")
+    return conditions, params
+
+
 @router.get("/students", summary="List students (server-side paginated)")
 async def list_students(
     status: str | None = None,
@@ -244,26 +312,8 @@ async def list_students(
         offset = (max(1, page) - 1) * limit
     offset = max(0, offset)
 
-    conditions: list[str] = []
-    params: list = []
-    if status:
-        conditions.append("s.status = ?")
-        params.append(status)
-    if country:
-        conditions.append("s.country = ?")
-        params.append(country.strip().upper())
-    if q and q.strip():
-        like = f"%{q.strip().lower()}%"
-        conditions.append(
-            "(LOWER(s.first_name || ' ' || s.last_name) LIKE ? OR LOWER(s.email) LIKE ?"
-            " OR LOWER(COALESCE(s.college, '')) LIKE ? OR LOWER(COALESCE(s.domain, '')) LIKE ?)"
-        )
-        params.extend([like, like, like, like])
-    paid_exists = "EXISTS (SELECT 1 FROM payments p WHERE p.student_id = s.id AND p.status = 'paid')"
-    if paid is True:
-        conditions.append(paid_exists)
-    elif paid is False:
-        conditions.append(f"NOT {paid_exists}")
+    conditions, params = _student_conditions(status, q, country, paid)
+    paid_exists = _PAID_EXISTS
     where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
     students, count_rows = await db.fetch_batch([(
@@ -331,7 +381,94 @@ async def update_student_status(
     )
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
+    return await _apply_student_status(student, new_status, background_tasks)
 
+
+@router.post("/students/bulk-status", summary="Shortlist, enroll or drop many students at once")
+async def bulk_update_student_status(
+    req: BulkStudentStatusRequest,
+    background_tasks: BackgroundTasks,
+    _: str = Depends(require_admin),
+):
+    """
+    Apply one action to many students — each goes through the same path as the single-student
+    action (same emails, same enrollment rules). Target either `student_ids` or every student
+    matching `filter`. Students not in a valid starting state for the action are skipped.
+    At most BULK_STUDENTS_MAX are handled per call; `remaining` says how many still match.
+    """
+    new_status = (req.status or "").strip().lower()
+    sources = BULK_STUDENT_SOURCES.get(new_status)
+    if not sources:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Bulk action must be one of: {', '.join(BULK_STUDENT_SOURCES)}",
+        )
+    if bool(req.student_ids) == bool(req.filter):
+        raise HTTPException(status_code=400, detail="Send either student_ids or filter (exactly one).")
+
+    cols = "s.id, s.first_name, s.last_name, s.email, s.domain, s.status"
+    skipped: list[dict] = []
+    if req.student_ids:
+        ids = list(dict.fromkeys(req.student_ids))  # de-dupe, keep order
+        if len(ids) > BULK_STUDENTS_MAX:
+            raise HTTPException(status_code=400, detail=f"At most {BULK_STUDENTS_MAX} students per request.")
+        marks = ",".join("?" * len(ids))
+        rows = await db.fetch_all(f"SELECT {cols} FROM students s WHERE s.id IN ({marks})", tuple(ids))
+        by_id = {r["id"]: r for r in rows}
+        targets = []
+        for sid in ids:
+            row = by_id.get(sid)
+            if not row:
+                skipped.append({"student_id": sid, "reason": "not found"})
+            elif row["status"] not in sources:
+                skipped.append({"student_id": sid, "reason": f"already {row['status']}"})
+            else:
+                targets.append(row)
+        remaining = 0
+    else:
+        f = req.filter
+        conditions, params = _student_conditions(
+            (f.status or "").strip().lower() or None, f.q, f.country, f.paid
+        )
+        conditions.append(f"s.status IN ({','.join('?' * len(sources))})")
+        params.extend(sources)
+        where = " AND ".join(conditions)
+        # Oldest applicants first, so a capped run is first-come-first-served.
+        targets, count_rows = await db.fetch_batch([
+            (f"SELECT {cols} FROM students s WHERE {where} ORDER BY s.created_at ASC, s.id ASC LIMIT ?",
+             (*params, BULK_STUDENTS_MAX)),
+            (f"SELECT COUNT(*) AS count FROM students s WHERE {where}", tuple(params)),
+        ])
+        total = int(count_rows[0]["count"] or 0) if count_rows else 0
+        remaining = max(0, total - len(targets))
+
+    updated: list[int] = []
+    failed: list[dict] = []
+    for student in targets:
+        try:
+            await _apply_student_status(student, new_status, background_tasks)
+            updated.append(student["id"])
+        except HTTPException as e:
+            failed.append({"student_id": student["id"], "error": e.detail})
+        except Exception as e:  # one bad row must not abort the rest of the batch
+            logger.error(f"Bulk {new_status} failed for student {student['id']}: {e}", exc_info=True)
+            failed.append({"student_id": student["id"], "error": "internal error"})
+
+    logger.info(f"Bulk {new_status}: {len(updated)} updated, {len(skipped)} skipped, {len(failed)} failed")
+    return {
+        "status": new_status,
+        "updated": len(updated),
+        "updated_ids": updated,
+        "skipped": skipped,
+        "failed": failed,
+        "remaining": remaining,
+    }
+
+
+async def _apply_student_status(student: dict, new_status: str, background_tasks: BackgroundTasks) -> dict:
+    """Move one student to `new_status` (already validated) and queue lifecycle emails.
+    `student` needs id, first_name, last_name, email, domain, status. Raises HTTPException."""
+    student_id = student["id"]
     active = await enrollment_service.get_current_enrollment(student_id, include_dropped=False)
 
     # "enrolled" must go through the enrollment flow so the student actually gets an
@@ -355,7 +492,8 @@ async def update_student_status(
     )
 
     if new_status == "shortlisted" and student["status"] != "shortlisted":
-        background_tasks.add_task(
+        await _queue_email(
+            background_tasks,
             email_service.send_shortlist_notification,
             first_name=student["first_name"],
             last_name=student["last_name"],
@@ -490,7 +628,8 @@ async def _notify_task_approved(background_tasks: BackgroundTasks, submission_id
     )
     if not info:
         return
-    background_tasks.add_task(
+    await _queue_email(
+        background_tasks,
         email_service.send_task_approved,
         first_name=info["first_name"],
         last_name=info["last_name"],
@@ -531,7 +670,8 @@ async def _notify_task_rejected(background_tasks: BackgroundTasks, submission_id
     )
     if not info:
         return
-    background_tasks.add_task(
+    await _queue_email(
+        background_tasks,
         email_service.send_task_rejected,
         first_name=info["first_name"],
         last_name=info["last_name"],
@@ -605,7 +745,8 @@ async def fulfill_urgent_request(
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     if result.get("email"):
-        background_tasks.add_task(
+        await _queue_email(
+            background_tasks,
             email_service.send_urgent_request_fulfilled,
             first_name=result["first_name"],
             last_name=result["last_name"],
@@ -686,23 +827,17 @@ async def send_announcement(
     if not rows:
         return {"status": "no_targets", "message": "No matching students found.", "sent_to": []}
 
-    async def _fire_emails():
-        import asyncio
-        send_fn = getattr(email_service, ann["fn"])
-        for r in rows:
-            try:
-                await send_fn(
-                    first_name=r["first_name"],
-                    last_name=r["last_name"],
-                    email=r["email"],
-                    domain=r.get("domain") or "web-dev",
-                )
-                logger.info(f"Announcement '{key}' sent → {r['email']} (student_id={r['id']})")
-            except Exception as exc:
-                logger.error(f"Failed to send announcement '{key}' to {r['email']}: {exc}")
-            await asyncio.sleep(1)  # avoid tripping SMTP connection rate limits
-
-    background_tasks.add_task(_fire_emails)
+    # Stored in the durable outbox before responding, so a restart mid-blast can't drop recipients.
+    send_fn = getattr(email_service, ann["fn"])
+    for r in rows:
+        await _queue_email(
+            background_tasks,
+            send_fn,
+            first_name=r["first_name"],
+            last_name=r["last_name"],
+            email=r["email"],
+            domain=r.get("domain") or "web-dev",
+        )
 
     sent_to = [
         {"student_id": r["id"], "name": f"{r['first_name']} {r['last_name']}", "email": r["email"]}
