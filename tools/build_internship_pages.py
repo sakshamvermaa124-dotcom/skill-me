@@ -556,6 +556,7 @@ def head(title, description, canonical, graph):
   <script src="{asset('theme.js')}" defer></script>
   <script src="{asset('config.js')}" defer></script>
   <script src="{asset('attribution.js')}" defer></script>
+  <script defer data-website-id="dfid_iSi0guhrlt5YMqtbnGBQs" data-domain="skill-me-intern.in" src="https://datafa.st/js/script.js"></script>
 
   <script type="application/ld+json">
 {jsonld({'@context': 'https://schema.org', '@graph': graph})}
