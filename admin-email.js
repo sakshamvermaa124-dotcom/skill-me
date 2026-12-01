@@ -80,7 +80,10 @@ async function loadEmailLogs(offset = 0) {
           ? '<span style="padding:2px 8px;border-radius:10px;background:var(--ok-wash);color:var(--ok);font-size:0.72rem;font-weight:600;">✅ Sent</span>'
           : log.status === 'failed'
             ? '<span style="padding:2px 8px;border-radius:10px;background:var(--danger-wash);color:var(--danger);font-size:0.72rem;font-weight:600;">❌ Failed</span>' + emailFailureDetail(log)
-            : `<span style="padding:2px 8px;border-radius:10px;background:var(--neutral-wash);color:var(--text-3);font-size:0.72rem;font-weight:600;">⏳ ${esc(log.status || 'pending')}</span>`;
+            : log.status === 'queued'
+              // Durable outbox: waiting to send, or waiting to retry after an error / quota reset
+              ? `<span title="${esc(log.error_message ? `Will retry automatically. Last error: ${log.error_message}` : 'Waiting to be sent')}" style="padding:2px 8px;border-radius:10px;background:var(--warn-wash);color:var(--warn);font-size:0.72rem;font-weight:600;">⏳ ${log.error_message ? 'Retrying' : 'Queued'}</span>`
+              : `<span style="padding:2px 8px;border-radius:10px;background:var(--neutral-wash);color:var(--text-3);font-size:0.72rem;font-weight:600;">⏳ ${esc(log.status || 'pending')}</span>`;
         const d = new Date(log.sent_at && !log.sent_at.endsWith('Z') ? log.sent_at.replace(' ', 'T') + 'Z' : log.sent_at);
         const timeStr = isNaN(d) ? log.sent_at : `${d.toLocaleDateString('en-IN')} ${d.toLocaleTimeString('en-IN', {hour:'2-digit',minute:'2-digit'})}`;
         const subject = log.subject?.length > 50 ? log.subject.slice(0, 50) + '…' : (log.subject || '—');

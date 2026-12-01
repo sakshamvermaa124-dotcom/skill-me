@@ -172,6 +172,13 @@ class Database:
             # Which Brevo account (SMTP login) delivered this email — drives per-account daily quota (v9)
             "ALTER TABLE email_logs ADD COLUMN smtp_account TEXT",
             "CREATE INDEX IF NOT EXISTS idx_email_logs_smtp_account ON email_logs(smtp_account, sent_at)",
+            # Durable email outbox (v14): admin lifecycle emails are stored as 'queued' before the
+            # request returns and sent by drain_outbox(), so a restart can't lose them.
+            "ALTER TABLE email_logs ADD COLUMN attempts INTEGER DEFAULT 0",
+            "ALTER TABLE email_logs ADD COLUMN next_attempt_at TIMESTAMP",
+            "ALTER TABLE email_logs ADD COLUMN claim_token TEXT",
+            "ALTER TABLE email_logs ADD COLUMN claimed_at TIMESTAMP",
+            "CREATE INDEX IF NOT EXISTS idx_email_logs_status ON email_logs(status, next_attempt_at)",
             # Auto-generated feedback emailed to the student when they submit a week's task (v7)
             "ALTER TABLE submissions ADD COLUMN feedback TEXT",
             # Indexes for the admin analytics dashboard (v8) — without these, revenue/domain

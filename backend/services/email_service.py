@@ -13,6 +13,8 @@ import json
 import logging
 import smtplib
 import ssl
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -449,9 +451,26 @@ async def _send_and_log(
         except Exception as dedup_exc:
             logger.warning("Email deduplication check warning: %s", dedup_exc)
 
+    from db.database import db
+
+    # Outbox mode (see queue_emails): store the email as 'queued' and return — drain_outbox()
+    # sends it. If the row can't be stored, fall through and send right now instead.
+    if _queue_only.get():
+        try:
+            log_id = await db.insert(
+                """INSERT INTO email_logs
+                   (recipient_email, recipient_name, email_type, subject, student_id, batch_id,
+                    status, body, attempts)
+                   VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, 0)""",
+                (to_email, to_name, email_type, subject, student_id, batch_id, html_body),
+            )
+            if log_id:
+                return True
+        except Exception as exc:
+            logger.error("Could not queue %s email to %s, sending it now instead: %s", email_type, to_email, exc)
+
     # Insert a pending row first so we have an id to tag the outgoing message with —
     # Brevo echoes this tag back on every delivery/open/click/bounce webhook event.
-    from db.database import db
     log_id = None
     try:
         log_id = await db.insert(
@@ -485,6 +504,152 @@ async def _send_and_log(
     except Exception as log_exc:
         logger.warning("Failed to log email to DB: %s", log_exc)
     return success
+
+
+# ── Durable outbox ───────────────────────────────────────────────────────────
+# Lifecycle emails sent from admin actions (shortlist, offer letter, task approved/rejected) can
+# come in hundreds at once from bulk actions. Sending them as in-memory background tasks would
+# silently lose whatever hadn't gone out yet if the server restarted (deploy, crash). Instead,
+# inside `with queue_emails():` each email is stored in email_logs as 'queued' before the request
+# returns, and drain_outbox() sends them — triggered after the request, at startup and every minute.
+#   • transient SMTP errors are retried with backoff, then marked 'failed' (resendable);
+#   • when every Brevo account is out of quota the email waits for the 00:00 UTC reset;
+#   • a refused recipient is marked 'failed' straight away (retrying can't help).
+# Each row is claimed with a unique token before sending, so two server instances running side by
+# side during a deploy can never both send the same email.
+
+_queue_only: ContextVar[bool] = ContextVar("email_queue_only", default=False)
+
+OUTBOX_RETRY_MINUTES = (1, 5, 15, 60, 180)        # wait after failed attempt 1, 2, 3, ...
+OUTBOX_MAX_ATTEMPTS = len(OUTBOX_RETRY_MINUTES) + 1
+OUTBOX_STALE_MINUTES = 10                          # a 'pending' claim older than this was interrupted
+_OUTBOX_BATCH = 25
+_drain_lock = asyncio.Lock()
+
+
+@contextmanager
+def queue_emails():
+    """Within this block, email_service sends are stored as 'queued' instead of sent inline.
+    Call drain_outbox() afterwards (e.g. as a background task) to send them."""
+    token = _queue_only.set(True)
+    try:
+        yield
+    finally:
+        _queue_only.reset(token)
+
+
+def _utc_str(dt: datetime) -> str:
+    """'YYYY-MM-DD HH:MM:SS' in UTC — same format as SQLite CURRENT_TIMESTAMP."""
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+
+async def _recover_stale_outbox(db) -> int:
+    """Outbox rows stuck in 'pending' (the sender died mid-send) go back to 'queued' — unless a
+    Brevo webhook already reported them, which proves the send went through."""
+    cutoff = _utc_str(datetime.now(timezone.utc) - timedelta(minutes=OUTBOX_STALE_MINUTES))
+    where = "status = 'pending' AND claim_token IS NOT NULL AND claimed_at < ?"
+    stale = await db.fetch_one(f"SELECT COUNT(*) AS n FROM email_logs WHERE {where}", (cutoff,))
+    n = int((stale or {}).get("n") or 0)
+    if n:
+        await db.execute(
+            f"UPDATE email_logs SET status = 'sent', claim_token = NULL "
+            f"WHERE {where} AND (last_event IS NOT NULL OR delivered_at IS NOT NULL)", (cutoff,))
+        await db.execute(
+            f"UPDATE email_logs SET status = 'queued', claim_token = NULL, next_attempt_at = NULL "
+            f"WHERE {where}", (cutoff,))
+        logger.warning("Outbox: recovered %d email(s) interrupted mid-send", n)
+    return n
+
+
+async def _send_outbox_row(db, log_id: int) -> str:
+    """Claim and send one queued email. Returns sent | retry | deferred | failed | not_claimed."""
+    import uuid
+    token = uuid.uuid4().hex
+    now = datetime.now(timezone.utc)
+    await db.execute(
+        "UPDATE email_logs SET status = 'pending', claim_token = ?, claimed_at = ?, "
+        "attempts = COALESCE(attempts, 0) + 1 WHERE id = ? AND status = 'queued'",
+        (token, _utc_str(now), log_id),
+    )
+    row = await db.fetch_one(
+        "SELECT recipient_email, recipient_name, subject, body, attempts, claim_token "
+        "FROM email_logs WHERE id = ?", (log_id,))
+    if not row or row.get("claim_token") != token:
+        return "not_claimed"  # another sender took it
+
+    tag = f"log{log_id}"
+    try:
+        success, account, error = await _send_detailed(
+            row["recipient_email"], row["recipient_name"] or "", row["subject"], row["body"] or "", tag)
+    except Exception as exc:  # _send_detailed shouldn't raise; never leave the row stuck if it does
+        success, account, error = False, None, f"smtp_error: {_err_text(exc)}"
+
+    if success:
+        await db.execute(
+            "UPDATE email_logs SET status = 'sent', smtp_account = ?, message_tag = ?, error_message = NULL, "
+            "sent_at = CURRENT_TIMESTAMP, next_attempt_at = NULL, claim_token = NULL WHERE id = ?",
+            (account, tag, log_id),
+        )
+        return "sent"
+
+    error = error or "smtp_error: unknown"
+    attempts = int(row.get("attempts") or 1)
+    if error.startswith("quota_exhausted"):
+        # Not the email's fault — wait for Brevo's daily reset and don't count it as an attempt.
+        reset = (now + timedelta(days=1)).replace(hour=0, minute=10, second=0, microsecond=0)
+        await db.execute(
+            "UPDATE email_logs SET status = 'queued', error_message = ?, next_attempt_at = ?, "
+            "attempts = MAX(0, attempts - 1), claim_token = NULL WHERE id = ?",
+            (error, _utc_str(reset), log_id),
+        )
+        return "deferred"
+    if error.startswith("smtp_error") and attempts < OUTBOX_MAX_ATTEMPTS:
+        wait = OUTBOX_RETRY_MINUTES[min(attempts, len(OUTBOX_RETRY_MINUTES)) - 1]
+        await db.execute(
+            "UPDATE email_logs SET status = 'queued', error_message = ?, next_attempt_at = ?, "
+            "claim_token = NULL WHERE id = ?",
+            (error, _utc_str(now + timedelta(minutes=wait)), log_id),
+        )
+        return "retry"
+    await db.execute(
+        "UPDATE email_logs SET status = 'failed', error_message = ?, next_attempt_at = NULL, "
+        "claim_token = NULL WHERE id = ?", (error, log_id),
+    )
+    logger.error("Outbox: giving up on email %s to %s after %d attempt(s): %s",
+                 log_id, row["recipient_email"], attempts, error)
+    return "failed"
+
+
+async def drain_outbox() -> dict:
+    """Send every queued email that is due. Safe to call often: one drain runs at a time per
+    process, and rows are claimed atomically across processes."""
+    if _drain_lock.locked():
+        return {"skipped": "a drain is already running"}
+    from db.database import db
+    counts = {"sent": 0, "retry": 0, "deferred": 0, "failed": 0, "not_claimed": 0, "recovered": 0}
+    async with _drain_lock:
+        try:
+            counts["recovered"] = await _recover_stale_outbox(db)
+            for _ in range(2000):  # hard stop; the next tick continues
+                rows = await db.fetch_all(
+                    "SELECT id FROM email_logs WHERE status = 'queued' "
+                    "AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY id LIMIT ?",
+                    (_utc_str(datetime.now(timezone.utc)), _OUTBOX_BATCH),
+                )
+                if not rows:
+                    break
+                progressed = False
+                for r in rows:
+                    outcome = await _send_outbox_row(db, r["id"])
+                    counts[outcome] += 1
+                    progressed = progressed or outcome != "not_claimed"
+                if not progressed:
+                    break  # everything left is being sent by another instance
+        except Exception as exc:  # never crash the caller; the next tick picks up where this stopped
+            logger.error("Outbox drain stopped early: %s", exc, exc_info=True)
+    if any(counts[k] for k in ("sent", "retry", "deferred", "failed", "recovered")):
+        logger.info("Outbox drain: %s", counts)
+    return counts
 
 
 _resending: set[int] = set()  # email_logs ids with a resend in flight (blocks double-clicks)

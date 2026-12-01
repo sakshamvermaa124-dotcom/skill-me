@@ -109,6 +109,23 @@ async def lifespan(app: FastAPI):
         misfire_grace_time=1800,
     )
 
+    # Email outbox — every minute, and right away at startup: sends anything still queued
+    # (e.g. a bulk enroll's offer letters interrupted by a restart) plus due retries.
+    from datetime import datetime as _dt, timezone as _tz
+    from apscheduler.triggers.interval import IntervalTrigger
+    from services.email_service import drain_outbox
+
+    scheduler_service._scheduler.add_job(
+        drain_outbox,
+        trigger=IntervalTrigger(minutes=1),
+        id="email_outbox_drain",
+        replace_existing=True,
+        next_run_time=_dt.now(_tz.utc),  # aware, so the scheduler's IST timezone can't shift it
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=120,
+    )
+
     yield
 
     # Shutdown

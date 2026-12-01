@@ -158,9 +158,15 @@ CREATE TABLE IF NOT EXISTS email_logs (
     subject         TEXT NOT NULL,
     student_id      INTEGER,        -- NULL for non-student emails (e.g. test)
     batch_id        INTEGER,        -- NULL when not batch-related
-    status          TEXT NOT NULL DEFAULT 'sent',  -- sent | failed
+    status          TEXT NOT NULL DEFAULT 'sent',  -- queued | pending (sending) | sent | failed
     error_message   TEXT,           -- populated on failure
     sent_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    body            TEXT,           -- rendered HTML, kept so the email can be resent
+    smtp_account    TEXT,           -- Brevo login that sent it
+    attempts        INTEGER DEFAULT 0,  -- outbox: send attempts so far
+    next_attempt_at TIMESTAMP,      -- outbox: don't retry before this (UTC)
+    claim_token     TEXT,           -- outbox: which sender owns this row while it is 'pending'
+    claimed_at      TIMESTAMP,      -- outbox: when that sender took it
     message_tag     TEXT,           -- unique tag sent to Brevo, used to match webhook events back to this row
     delivered_at    TIMESTAMP,
     opened_at       TIMESTAMP,
