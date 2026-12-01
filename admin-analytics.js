@@ -128,6 +128,11 @@ function anQualityBadge() {
 
 function anTab(tab) {
   an.tab = tab;
+  // The Website tab (admin-website.js) only uses the date range: hide the student-only filters.
+  const page = document.getElementById('page-analytics');
+  if (page) page.classList.toggle('an-web-mode', tab === 'website');
+  const rangeLabel = document.querySelector('#an-range')?.previousElementSibling;
+  if (rangeLabel) rangeLabel.textContent = tab === 'website' ? 'Dates' : 'Applied';
   document.querySelectorAll('#an-tabs .an-tab').forEach(b => {
     const on = b.dataset.tab === tab;
     b.classList.toggle('active', on);

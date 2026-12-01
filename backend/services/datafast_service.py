@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 BASE_URL = "https://datafa.st/api/v1"
 TIMEZONE = "Asia/Kolkata"  # match the rest of the admin console, which reports in IST
 CACHE_TTL_SECONDS = 300
-TOP_N = 25
+TOP_N = 50  # rows per ranked list; the tab shows 8 and expands to the rest
 MAX_PARALLEL = 6
 
 # section key -> (DataFast path, extra query params)
