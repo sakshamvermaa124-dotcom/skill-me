@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="theme.css?v=6b34a17087">
-  <link rel="stylesheet" href="admin.css?v=f0d7e82ccb">
+  <link rel="stylesheet" href="admin.css?v=0a37f02156">
   <script src="theme.js?v=515b2d143f" defer></script>
 </head>
 <body>
@@ -196,13 +196,14 @@
 
     <!-- ─── OVERVIEW PAGE ─── -->
     <section class="page active" id="page-overview">
+      <div class="ov-hello" id="ov-hello" aria-live="polite"></div>
       <div class="ov-block" id="stats-grid">
         <div class="loading-overlay"><div class="spinner"></div> Loading…</div>
       </div>
       <div class="ov-block" id="pulse-grid"></div>
-      <div class="ov-section-label">Global reach</div>
+      <div class="ov-section-label"><span aria-hidden="true">🌍</span> Global reach</div>
       <div class="panel geo-panel" id="global-reach"><div class="geo-map-skeleton" style="margin:18px;"></div></div>
-      <div class="ov-section-label">Queues</div>
+      <div class="ov-section-label"><span aria-hidden="true">💌</span> Waiting for you</div>
       <div class="grid-2">
         <div class="panel">
           <div class="panel-header">
@@ -212,7 +213,7 @@
             </div>
             <button class="btn btn-ghost btn-sm" onclick="showStudentsWithStatus('applied')">Review all</button>
           </div>
-          <div class="table-wrap" id="recent-applications">
+          <div class="mini-wrap" id="recent-applications">
             <div class="loading-overlay"><div class="spinner"></div></div>
           </div>
         </div>
@@ -223,7 +224,7 @@
               <div class="panel-subtitle" id="overview-shortlisted-count">Ready to enroll</div>
             </div>
           </div>
-          <div class="table-wrap" id="overview-shortlisted">
+          <div class="mini-wrap" id="overview-shortlisted">
             <div class="loading-overlay"><div class="spinner"></div></div>
           </div>
         </div>
@@ -234,14 +235,7 @@
     <section class="page" id="page-students">
       <div class="filter-row">
         <input type="text" class="search-input" id="student-search" aria-label="Search students" placeholder="Search by name, email, college or domain..." oninput="filterStudents()" />
-        <select class="filter-select" id="status-filter" aria-label="Filter by status" onchange="filterStudents()">
-          <option value="">All Statuses</option>
-          <option value="applied">Applied</option>
-          <option value="shortlisted">Shortlisted</option>
-          <option value="enrolled">Enrolled</option>
-          <option value="completed">Completed</option>
-          <option value="dropped">Dropped</option>
-        </select>
+        <input type="hidden" id="status-filter" value="" />
         <select class="filter-select" id="country-filter" aria-label="Filter by country" onchange="filterStudents()">
           <option value="">All countries</option>
         </select>
@@ -255,6 +249,15 @@
             <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
           </svg>
         </button>
+      </div>
+
+      <div class="chip-row" id="student-status-chips" role="group" aria-label="Filter by status">
+        <button type="button" class="chip is-on" data-status="" aria-pressed="true" onclick="setStudentStatus('')">All</button>
+        <button type="button" class="chip" data-status="applied" aria-pressed="false" onclick="setStudentStatus('applied')">📝 Applied</button>
+        <button type="button" class="chip" data-status="shortlisted" aria-pressed="false" onclick="setStudentStatus('shortlisted')">⭐ Shortlisted</button>
+        <button type="button" class="chip" data-status="enrolled" aria-pressed="false" onclick="setStudentStatus('enrolled')">🎒 Enrolled</button>
+        <button type="button" class="chip" data-status="completed" aria-pressed="false" onclick="setStudentStatus('completed')">🎓 Completed</button>
+        <button type="button" class="chip" data-status="dropped" aria-pressed="false" onclick="setStudentStatus('dropped')">🍂 Dropped</button>
       </div>
 
       <!-- Bulk action bar (shown once a student is ticked) -->
@@ -273,28 +276,12 @@
         </div>
       </div>
 
-      <div class="panel">
-        <div class="table-wrap">
-          <table id="students-table">
-            <thead>
-              <tr>
-                <th style="width:36px;"><input type="checkbox" id="students-select-all" aria-label="Select every student on this page" onchange="toggleSelectPageStudents(this.checked)" /></th>
-                <th>Student</th>
-                <th>Email</th>
-                <th>Country</th>
-                <th>Domain</th>
-                <th>Status</th>
-                <th>Applied</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="students-tbody">
-              <tr><td colspan="8"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div id="students-pagination" class="list-pagination"></div>
+      <div class="sc-bar">
+        <label class="sc-selectall"><input type="checkbox" id="students-select-all" aria-label="Select every student on this page" onchange="toggleSelectPageStudents(this.checked)" /> Select page</label>
+        <span class="sc-count" id="students-count"></span>
       </div>
+      <div class="sc-grid" id="students-grid"><div class="sc-skel"></div><div class="sc-skel"></div><div class="sc-skel"></div></div>
+      <div id="students-pagination" class="list-pagination sc-pager"></div>
     </section>
 
     <!-- ─── ALUMNI PAGE ─── -->
@@ -307,26 +294,9 @@
           </svg>
         </button>
       </div>
-      <div class="panel">
-        <div class="table-wrap">
-          <table id="alumni-table">
-            <thead>
-              <tr>
-                <th>Student</th>
-                <th>Email</th>
-                <th>Domain</th>
-                <th>Certificate</th>
-                <th>Completed</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="alumni-tbody">
-              <tr><td colspan="6"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div id="alumni-pagination" class="list-pagination"></div>
-      </div>
+      <div class="sc-bar"><span class="sc-count" id="alumni-count"></span></div>
+      <div class="sc-grid" id="alumni-grid"><div class="sc-skel"></div><div class="sc-skel"></div><div class="sc-skel"></div></div>
+      <div id="alumni-pagination" class="list-pagination sc-pager"></div>
     </section>
 
     <!-- ─── STUDENT RECOVERY PAGE (rendered by admin-recovery.js) ─── -->
@@ -578,34 +548,18 @@
       </div>
 
       <!-- Bulk action bar -->
-      <div id="submissions-bulk-bar" style="display:none;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 18px;margin-bottom:16px;background:var(--danger-wash);border:1px solid var(--danger-line);border-radius:12px;">
+      <div id="submissions-bulk-bar" class="students-bulk" style="display:none;">
         <span id="submissions-selected-count" style="font-size:0.85rem;font-weight:600;color:var(--text-primary);">0 selected</span>
         <button class="btn btn-sm btn-tone-ok" onclick="bulkApproveSubmissions()">✅ Approve Selected</button>
         <button class="btn btn-sm btn-tone-danger" onclick="bulkRejectSubmissions()">❌ Reject Selected</button>
         <button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="clearSubmissionSelection()">Clear</button>
       </div>
 
-      <div class="panel">
-        <div class="table-wrap">
-          <table id="submissions-table">
-            <thead>
-              <tr>
-                <th style="width:36px;"><input type="checkbox" id="submissions-select-all" aria-label="Select all submissions" onchange="toggleSelectAllSubmissions(this.checked)" /></th>
-                <th>Student</th>
-                <th>Email</th>
-                <th>Week</th>
-                <th>LinkedIn Post</th>
-                <th>Submitted</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="submissions-tbody">
-              <tr><td colspan="8"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>
-            </tbody>
-          </table>
-        </div>
+      <div class="sc-bar">
+        <label class="sc-selectall"><input type="checkbox" id="submissions-select-all" aria-label="Select all pending submissions" onchange="toggleSelectAllSubmissions(this.checked)" /> Select all pending</label>
+        <span class="sc-count" id="submissions-count"></span>
       </div>
+      <div class="sc-grid" id="submissions-grid"><div class="sc-skel"></div><div class="sc-skel"></div><div class="sc-skel"></div></div>
     </section>
 
     <!-- ─── URGENT REQUESTS PAGE ─── -->
@@ -801,6 +755,18 @@
   </div>
 </div>
 
+<!-- ─── STUDENT PROFILE SHEET (rendered by admin-student.js) ─── -->
+<div class="sheet-overlay" id="student-sheet" aria-hidden="true" onclick="if (event.target === this) closeStudentSheet()">
+  <aside class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <div class="sheet-title" id="sheet-title">Student</div>
+      <button type="button" class="sheet-close" aria-label="Close" onclick="closeStudentSheet()">&times;</button>
+    </div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </aside>
+</div>
+
 <!-- ─── TOAST CONTAINER ─── -->
 <div id="toast-container"></div>
 
@@ -826,12 +792,13 @@
 </div>
 
 <script src="config.js?v=a6d0001538" defer></script>
-<script src="admin.js?v=8c675a870b" defer></script>
+<script src="admin.js?v=743965310f" defer></script>
 <script src="admin-email.js?v=43c0a85d46" defer></script>
 <script src="admin-recovery.js?v=f85f90e16f" defer></script>
 <script src="admin-geo.js?v=ad65a779fe" defer></script>
 <script src="admin-analytics.js?v=1095ecbe4e" defer></script>
 <script src="admin-website.js?v=04cc510f6a" defer></script>
+<script src="admin-student.js?v=df58f21778" defer></script>
 </body>
 </html>
 

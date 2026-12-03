@@ -902,6 +902,21 @@ async def journey(db, student_id: int) -> dict | None:
         ("""SELECT datetime(COALESCE(verified_at, created_at)) AS at, verified_at IS NULL AS legacy
             FROM otp_tokens WHERE lower(email) = lower(?) AND used = 1 ORDER BY id""", (student["email"],)),
     ])
+    ev = journey_events(student, enrollments, subs, pays, certs, logins)
+    keep = ("id", "first_name", "last_name", "email", "domain", "college", "status", "is_test", "created_at",
+            "utm_source", "utm_medium", "utm_campaign", "referral_code", "landing_page", "referrer",
+            "first_touch_source", "last_touch_source", "last_touch_campaign", "attribution_captured", "referral_source")
+    return {
+        "student": {k: student.get(k) for k in keep},
+        "timeline": ev,
+        "payments": [{k: p.get(k) for k in ("id", "razorpay_order_id", "razorpay_payment_id", "amount", "status",
+                                            "is_test", "initiated_at", "completed_at", "failure_reason", "confirmed_via")}
+                     for p in pays],
+    }
+
+
+def journey_events(student, enrollments, subs, pays, certs, logins) -> list[dict]:
+    """A student's lifecycle events, oldest first. Pure: the caller loads the rows."""
     ev = [{"at": student["created_at"], "type": "applied", "label": f"Applied for {student['domain']}"}]
     for e in enrollments:
         ev.append({"at": e["joined_at"], "type": "enrolled", "label": f"Enrolled ({e['status']})"})
@@ -929,13 +944,4 @@ async def journey(db, student_id: int) -> dict | None:
         ev.append({"at": c["issued_at"], "type": "certificate",
                    "label": f"Certificate {c['cert_id']} issued ({c.get('issued_via') or 'legacy'})"})
     ev.sort(key=lambda e: (str(e["at"] or ""), e["type"]))
-    keep = ("id", "first_name", "last_name", "email", "domain", "college", "status", "is_test", "created_at",
-            "utm_source", "utm_medium", "utm_campaign", "referral_code", "landing_page", "referrer",
-            "first_touch_source", "last_touch_source", "last_touch_campaign", "attribution_captured", "referral_source")
-    return {
-        "student": {k: student.get(k) for k in keep},
-        "timeline": ev,
-        "payments": [{k: p.get(k) for k in ("id", "razorpay_order_id", "razorpay_payment_id", "amount", "status",
-                                            "is_test", "initiated_at", "completed_at", "failure_reason", "confirmed_via")}
-                     for p in pays],
-    }
+    return ev

@@ -242,10 +242,121 @@ function statusBadge(status) {
 }
 
 // ─── FORMAT DATE ───
-function fmtDate(iso) {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+// The DB stores UTC without a zone ("2026-12-03 20:00:00"). Browsers read that as LOCAL time,
+// which put ~10% of rows (anything after 00:00 IST) on the previous day. Read it as UTC.
+function parseTs(v) {
+  if (!v) return null;
+  let s = String(v).trim();
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(s) && !/[zZ]|[+-]\d\d:?\d\d$/.test(s)) s = s.replace(' ', 'T') + 'Z';
+  const d = new Date(s);
+  return isNaN(d) ? null : d;
 }
+function fmtDate(iso) {
+  const d = parseTs(iso);
+  if (!d) return '—';
+  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function fmtDateTime(iso) {
+  const d = parseTs(iso);
+  if (!d) return '—';
+  return d.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+// "just now", "5 min ago", "3 h ago", "2 days ago", then the date.
+function timeAgo(iso) {
+  const d = parseTs(iso);
+  if (!d) return '';
+  const s = (Date.now() - d.getTime()) / 1000;
+  if (s < 0) return fmtDate(iso);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  if (s < 86400 * 30) { const n = Math.floor(s / 86400); return `${n} day${n === 1 ? '' : 's'} ago`; }
+  return fmtDate(iso);
+}
+
+// ─── CARD HELPERS (Students, Alumni, Overview queues, Submissions) ───
+// Soft pastel avatar: the hue comes from the name, so a person keeps their colour everywhere.
+function avatarHTML(name, cls = '') {
+  const n = String(name || '?').trim();
+  let h = 0;
+  for (let i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) % 360;
+  return `<span class="sc-avatar ${cls}" style="--h:${h}" aria-hidden="true">${esc((n[0] || '?').toUpperCase())}</span>`;
+}
+
+// Four dots for the four weeks: filled = approved, ring = waiting for review.
+function weekDots(approvedCsv, pendingCsv) {
+  const toSet = v => new Set(String(v || '').split(',').map(Number).filter(Boolean));
+  const ok = toSet(approvedCsv), wait = toSet(pendingCsv);
+  const dots = [1, 2, 3, 4].map(w => {
+    const c = ok.has(w) ? 'is-done' : wait.has(w) ? 'is-wait' : '';
+    const t = ok.has(w) ? 'approved' : wait.has(w) ? 'waiting for review' : 'not done';
+    return `<i class="sc-dot ${c}" title="Week ${w}: ${t}"></i>`;
+  }).join('');
+  return `<span class="sc-dots" role="img" aria-label="${ok.size} of 4 weeks approved">${dots}</span>`;
+}
+
+// Buttons on a student card. Destructive actions (drop, delete) live in the profile sheet so a
+// thumb on a phone can't hit them by accident.
+function cardActions(s, { journey = true } = {}) {
+  const name = jsArg(`${s.first_name} ${s.last_name}`);
+  const b = [];
+  if (s.status === 'applied') {
+    b.push(`<button class="pill-btn is-accent" onclick="event.stopPropagation();updateStatus(${Number(s.id)},'shortlisted', this)">⭐ Shortlist</button>`);
+  }
+  if (['applied', 'shortlisted', 'dropped'].includes(s.status) && !s.has_paid) {
+    b.push(`<button class="pill-btn is-ok" onclick="event.stopPropagation();enrollStudent(${Number(s.id)}, ${name}, this)">${s.status === 'dropped' ? '↺ Re-enroll' : '🎉 Enroll'}</button>`);
+  }
+  if (journey) b.push(`<button class="pill-btn is-soft" onclick="event.stopPropagation();openStudent(${Number(s.id)})">Journey →</button>`);
+  return b.join('');
+}
+
+function studentCard(s, { selectable = true, alumni = false } = {}) {
+  const id = Number(s.id);
+  const full = `${s.first_name || ''} ${s.last_name || ''}`.trim();
+  const checked = selectable && (studentsAllMatching || selectedStudents.has(s.id));
+  const enrolled = ['enrolled', 'completed'].includes(s.status) || s.has_paid;
+  const sub = [s.college, s.year_of_study].filter(Boolean).map(esc).join(' · ');
+  const tags = [
+    `<span class="sc-tag is-track">${esc(s.domain || 'No track')}</span>`,
+    s.quiz_total ? `<span class="sc-tag" title="Screening quiz score">🧠 ${esc(s.quiz_score)}/${esc(s.quiz_total)}</span>` : '',
+    s.other_domains ? `<span class="sc-tag" title="Same email, other tracks">＋ ${esc(s.other_domains)}</span>` : '',
+  ].join('');
+  const progress = enrolled ? `
+      <div class="sc-progress">
+        ${weekDots(s.weeks_approved, s.weeks_pending)}
+        <span>${String(s.weeks_approved || '').split(',').filter(Boolean).length}/4 weeks</span>
+        ${s.has_paid ? '<span class="sc-paid">💸 Paid</span>' : ''}
+      </div>` : '';
+  const when = alumni && s.paid_at ? `Paid ${fmtDate(s.paid_at)}` : `Applied ${fmtDate(s.created_at)}`;
+  return `
+    <article class="sc-card is-${esc(s.status)}${checked ? ' is-selected' : ''}" data-id="${id}" onclick="openStudent(${id})">
+      <div class="sc-top">
+        ${selectable ? `<label class="sc-check" onclick="event.stopPropagation()" title="Select">
+          <input type="checkbox" class="student-row-check" data-id="${id}" aria-label="Select ${esc(full)}" ${checked ? 'checked' : ''} onchange="toggleStudentSelected(${id}, this.checked)" /></label>` : ''}
+        ${avatarHTML(full)}
+        <div class="sc-id">
+          <button type="button" class="sc-name" onclick="event.stopPropagation();openStudent(${id})">${esc(full || '—')}</button>
+          <div class="sc-sub">${s.country && window.geoFlag ? geoFlag(s.country, 14) : ''}${sub || '<span class="sc-muted">No college given</span>'}</div>
+        </div>
+        ${alumni ? '<span class="badge badge-completed">alumni</span>' : statusBadge(s.status)}
+      </div>
+      <div class="sc-email" title="${esc(s.email)}">✉️ ${esc(s.email)}</div>
+      <div class="sc-tags">${tags}</div>
+      ${progress}
+      <div class="sc-foot">
+        <span class="sc-when" title="${esc(fmtDateTime(alumni && s.paid_at ? s.paid_at : s.created_at))}">${when}</span>
+        <div class="sc-actions">${alumni
+          ? `${s.batch_id ? `<button class="pill-btn is-violet" onclick="event.stopPropagation();issueCertificate(${id}, ${Number(s.batch_id)}, ${jsArg(full)})">🏅 Certificate</button>` : ''}
+             <button class="pill-btn is-soft" onclick="event.stopPropagation();openStudent(${id})">Journey →</button>`
+          : cardActions(s)}</div>
+      </div>
+    </article>`;
+}
+
+function emptyCards(icon, text) {
+  return `<div class="sc-empty"><div class="sc-empty-icon">${icon}</div><div>${text}</div></div>`;
+}
+const LOADING_CARDS = `<div class="sc-skel"></div><div class="sc-skel"></div><div class="sc-skel"></div>`;
 
 // ─── OVERVIEW ───
 async function loadOverview(prefetchedStats) {
@@ -304,14 +415,40 @@ function kpiCard({ label, value, delta = '', sub, hint }) {
 
 const intIN = v => Number(v || 0).toLocaleString('en-IN');
 
+// A friendly hello at the top of the Overview, built only from the real /stats numbers.
+function renderHello(data) {
+  const el = document.getElementById('ov-hello');
+  if (!el) return;
+  const h = new Date().getHours();
+  const hello = h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  const todo = [
+    [data.pending_applications, 'application', 'applications'],
+    [data.shortlisted_students, 'student to enroll', 'students to enroll'],
+    [data.pending_submissions, 'task to review', 'tasks to review'],
+    [data.pending_change_requests, 'student request', 'student requests'],
+    [data.pending_urgent_requests, 'urgent request', 'urgent requests'],
+  ].filter(([n]) => n > 0).map(([n, one, many]) => `<b>${intIN(n)}</b> ${n === 1 ? one : many}`);
+  const list = todo.length > 1 ? `${todo.slice(0, -1).join(', ')} and ${todo[todo.length - 1]}` : todo[0];
+  const today = new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+  el.innerHTML = `
+    <div class="ov-hello-txt">
+      <div class="ov-hello-date">${esc(today)}</div>
+      <div class="ov-hello-title">${hello} <span aria-hidden="true">🌷</span></div>
+      <div class="ov-hello-sub">${todo.length ? `${list} waiting for you.` : 'Everything is done for now. Nothing is waiting for you.'}
+        ${data.apps_today ? ` <span class="ov-hello-chip">✨ ${intIN(data.apps_today)} new application${data.apps_today === 1 ? '' : 's'} today</span>` : ''}</div>
+    </div>
+    <div class="ov-hello-art" aria-hidden="true"><span>🌸</span><span>💖</span><span>🌼</span></div>`;
+}
+
 function renderStats(data) {
+  renderHello(data);
   const actions = document.getElementById('stats-grid');
   const oldest = data.oldest_pending_days;
   // What the eligible-but-unpaid students would bring at today's average ticket.
   const avgTicket = data.total_alumni ? (data.revenue_rupees || 0) / data.total_alumni : 0;
   const atStake = Math.round((data.eligible_unpaid || 0) * avgTicket);
   actions.innerHTML = `
-    <div class="ov-section-label">Needs you today</div>
+    <div class="ov-section-label"><span aria-hidden="true">🌸</span> Needs you today</div>
     <div class="act-grid">
       ${actionTile({ count: data.pending_applications, label: 'Applications to review', tone: 'accent',
         meta: `${intIN(data.apps_today)} new today`, onclick: "showStudentsWithStatus('applied')" })}
@@ -321,7 +458,7 @@ function renderStats(data) {
         meta: oldest === null || oldest === undefined ? 'waiting for review' : `oldest waiting ${oldest < 1 ? 'under 1' : Math.round(oldest)} day${Math.round(oldest) === 1 ? '' : 's'}`,
         onclick: "navigate('submissions')" })}
       ${actionTile({ count: data.eligible_unpaid, label: 'Eligible, not paid', tone: 'ok',
-        meta: '3+ weeks approved, no payment yet', money: atStake ? `≈ ${fmtINR(atStake)}` : '',
+        meta: '3+ weeks approved (or unlocked), not paid yet', money: atStake ? `≈ ${fmtINR(atStake)}` : '',
         onclick: "navigate('analytics');anTab('payments')" })}
       ${data.pending_urgent_requests ? actionTile({ count: data.pending_urgent_requests, label: 'Urgent requests', tone: 'danger',
         meta: 'paid for 24-hour processing', onclick: "navigate('urgent-requests')" }) : ''}
@@ -333,7 +470,7 @@ function renderStats(data) {
   if (kpis && data.revenue_rupees !== undefined) {
     const enrolled = data.enrolled_total || 0;
     kpis.innerHTML = `
-      <div class="ov-section-label">Business</div>
+      <div class="ov-section-label"><span aria-hidden="true">💗</span> How SkillMe is doing</div>
       <div class="kpi-grid">
         ${kpiCard({ label: 'Revenue', value: fmtINR(data.revenue_rupees),
           delta: deltaChip(data.revenue_30d_rupees || 0, data.revenue_prev_30d_rupees || 0),
@@ -399,54 +536,27 @@ function statCard(icon, value, label, bg, color) {
     </div>`;
 }
 
-// Action buttons shared by every student table. Lifecycle is just
-// applied → shortlisted → enrolled (→ completed), with drop / re-enroll.
-function studentActions(s, { compact = false } = {}) {
-  const name = jsArg(`${s.first_name} ${s.last_name}`);
-  const email = jsArg(s.email);
-  const btns = [];
-  if (s.status === 'applied') {
-    btns.push(`<button class="btn btn-sm btn-tone-accent" onclick="updateStatus(${s.id},'shortlisted', this)">Shortlist</button>`);
-  }
-  if (['applied', 'shortlisted', 'dropped'].includes(s.status)) {
-    btns.push(`<button class="btn btn-sm btn-tone-ok" onclick="enrollStudent(${s.id}, ${name}, this)">${s.status === 'dropped' ? 'Re-enroll' : 'Enroll'}</button>`);
-  }
-  if (!compact && ['enrolled', 'completed'].includes(s.status) && s.batch_id) {
-    btns.push(`<button class="btn btn-sm btn-tone-accent" onclick="issueCertificate(${s.id}, ${Number(s.batch_id)}, ${name})">🏅 Certificate</button>`);
-  }
-  if (!compact && s.status !== 'dropped') {
-    btns.push(`<button class="btn btn-sm btn-tone-danger" onclick="dropStudent(${s.id}, ${name}, this)">Drop</button>`);
-  }
-  btns.push(`<button class="btn btn-sm btn-tone-danger" onclick="deleteStudent(${s.id}, ${name}, ${email})" title="Permanently delete entire record from database">🗑️${compact ? '' : ' Delete'}</button>`);
-  return `<div style="display:flex;gap:6px;flex-wrap:wrap;">${btns.join('')}</div>`;
-}
-
+// Overview queues: one soft mini card per student. Tap the card for the full journey.
 function compactStudentTable(students, emptyIcon, emptyText) {
-  if (!students.length) {
-    return `<div class="empty-state"><div class="empty-state-icon">${emptyIcon}</div><div class="empty-state-text">${emptyText}</div></div>`;
-  }
-  return `
-    <table>
-      <thead><tr><th>Name</th><th>Domain</th><th>Applied</th><th>Action</th></tr></thead>
-      <tbody>
-        ${students.map(s => `
-          <tr>
-            <td>
-              <div style="font-weight:500;display:flex;align-items:center;gap:7px;">${s.country && window.geoFlag ? geoFlag(s.country, 16) : ''}${esc(s.first_name)} ${esc(s.last_name)}</div>
-              <div style="font-size:0.75rem;color:var(--text-muted);">${esc(s.email)}</div>
-            </td>
-            <td>${esc(s.domain || '—')}</td>
-            <td>${fmtDate(s.created_at)}</td>
-            <td>${studentActions(s, { compact: true })}</td>
-          </tr>`).join('')}
-      </tbody>
-    </table>`;
+  if (!students.length) return emptyCards(emptyIcon, emptyText);
+  return `<div class="mini-list">${students.map(s => {
+    const full = `${s.first_name || ''} ${s.last_name || ''}`.trim();
+    return `
+      <div class="mini-card" onclick="openStudent(${Number(s.id)})">
+        ${avatarHTML(full, 'is-sm')}
+        <div class="mini-main">
+          <button type="button" class="sc-name" onclick="event.stopPropagation();openStudent(${Number(s.id)})">${s.country && window.geoFlag ? geoFlag(s.country, 14) : ''}${esc(full)}</button>
+          <div class="sc-sub"><span class="sc-tag is-track">${esc(s.domain || '—')}</span><span title="${esc(fmtDateTime(s.created_at))}">${esc(timeAgo(s.created_at))}</span></div>
+        </div>
+        <div class="mini-actions">${cardActions(s, { journey: false })}</div>
+      </div>`;
+  }).join('')}</div>`;
 }
 
 async function loadRecentApplications(silent = false) {
   const el = document.getElementById('recent-applications');
   if (!el) return;
-  if (!silent && !el.querySelector('table')) {
+  if (!silent && !el.querySelector('.mini-list')) {
     el.innerHTML = `<div class="loading-overlay"><div class="spinner"></div></div>`;
   }
   try {
@@ -460,7 +570,7 @@ async function loadRecentApplications(silent = false) {
 async function loadShortlisted(silent = false) {
   const el = document.getElementById('overview-shortlisted');
   if (!el) return;
-  if (!silent && !el.querySelector('table')) {
+  if (!silent && !el.querySelector('.mini-list')) {
     el.innerHTML = `<div class="loading-overlay"><div class="spinner"></div></div>`;
   }
   try {
@@ -480,6 +590,7 @@ function refreshStudentViews() {
   }
   if (currentPage === 'students') loadStudents(true);
   if (currentPage === 'alumni') loadAlumni(true);
+  if (window.refreshStudentSheet) refreshStudentSheet();
   loadStats();
 }
 
@@ -507,11 +618,10 @@ function debounce(fn, ms) {
 // ─── STUDENTS ───
 let _studentsReq = 0;
 async function loadStudents(silent = false) {
-  const tbody = document.getElementById('students-tbody');
+  const tbody = document.getElementById('students-grid');
   if (!tbody) return;
-  if (!silent) {
-    tbody.innerHTML = `<tr><td colspan="8"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>`;
-  }
+  syncStatusChips();
+  if (!silent) tbody.innerHTML = LOADING_CARDS;
   const sizeSel = document.getElementById('students-page-size');
   if (sizeSel) sizeSel.value = String(studentsState.limit);
   const reqId = ++_studentsReq;
@@ -534,9 +644,7 @@ async function loadStudents(silent = false) {
     renderPager('students-pagination', studentsState, 'goToStudentsPage');
   } catch(e) {
     if (reqId !== _studentsReq) return;
-    if (!silent) {
-      tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state"><div class="empty-state-text">${esc(e.message)}</div></div></td></tr>`;
-    }
+    if (!silent) tbody.innerHTML = emptyCards('⚠️', esc(e.message));
   }
 }
 
@@ -577,38 +685,36 @@ function showStudentsWithStatus(status) {
 function showApplicationsToReview() { showStudentsWithStatus('applied'); }
 
 function renderStudents(students) {
-  const tbody = document.getElementById('students-tbody');
+  const grid = document.getElementById('students-grid');
+  const count = document.getElementById('students-count');
+  if (count) count.textContent = studentsState.total ? `${studentsState.total.toLocaleString('en-IN')} student${studentsState.total === 1 ? '' : 's'}` : '';
+  syncStatusChips();
   if (!students.length) {
-    tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state"><div class="empty-state-icon">🔍</div><div class="empty-state-text">No students found</div></div></td></tr>`;
+    grid.innerHTML = emptyCards('🔍', studentsState.q || studentsState.status || studentsState.country
+      ? 'No students match these filters' : 'No students yet');
     updateStudentsBulkBar();
     return;
   }
   // A selected student's status may have changed since it was ticked (single-row action,
   // another admin) — keep the remembered status current so the bulk bar stays right.
   students.forEach(s => { if (selectedStudents.has(s.id)) selectedStudents.set(s.id, s.status); });
-  tbody.innerHTML = students.map(s => {
-    const checked = studentsAllMatching || selectedStudents.has(s.id);
-    return `
-    <tr class="${checked ? 'is-selected' : ''}">
-      <td><input type="checkbox" class="student-row-check" data-id="${Number(s.id)}" aria-label="Select ${esc(s.first_name)} ${esc(s.last_name)}" ${checked ? 'checked' : ''} onchange="toggleStudentSelected(${Number(s.id)}, this.checked)" /></td>
-      <td>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <div class="avatar">${esc(((s.first_name || '?')[0] || '?').toUpperCase())}</div>
-          <div>
-            <div style="font-weight:500;">${esc(s.first_name)} ${esc(s.last_name)}</div>
-            ${s.college ? `<div style="font-size:0.72rem;color:var(--text-muted);">${esc(s.college)}</div>` : ''}
-          </div>
-        </div>
-      </td>
-      <td style="color:var(--text-secondary);font-size:0.82rem;">${esc(s.email)}</td>
-      <td>${countryCell(s.country)}</td>
-      <td>${esc(s.domain || '—')}${s.other_domains ? `<div style="font-size:0.72rem;color:var(--text-muted);" title="Same email, other tracks">Also applied: ${esc(s.other_domains)}</div>` : ''}${s.quiz_total ? `<div style="font-size:0.72rem;color:var(--text-muted);" title="Screening quiz score">Quiz ${esc(s.quiz_score)}/${esc(s.quiz_total)}</div>` : ''}</td>
-      <td>${statusBadge(s.status)}</td>
-      <td style="color:var(--text-muted);font-size:0.82rem;">${fmtDate(s.created_at)}</td>
-      <td>${studentActions(s)}</td>
-    </tr>`;
-  }).join('');
+  grid.innerHTML = students.map(s => studentCard(s)).join('');
   updateStudentsBulkBar();
+}
+
+// Status chips above the student cards (they drive the hidden #status-filter value).
+function setStudentStatus(status) {
+  const el = document.getElementById('status-filter');
+  if (el) el.value = status;
+  filterStudents();
+}
+function syncStatusChips() {
+  const cur = document.getElementById('status-filter')?.value || '';
+  document.querySelectorAll('#student-status-chips .chip').forEach(c => {
+    const on = (c.dataset.status || '') === cur;
+    c.classList.toggle('is-on', on);
+    c.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
 }
 
 // ─── STUDENTS: BULK SELECTION & ACTIONS ───
@@ -687,7 +793,7 @@ function syncStudentRowChecks() {
   document.querySelectorAll('.student-row-check').forEach(cb => {
     const on = studentsAllMatching || selectedStudents.has(Number(cb.dataset.id));
     cb.checked = on;
-    cb.closest('tr')?.classList.toggle('is-selected', on);
+    cb.closest('.sc-card')?.classList.toggle('is-selected', on);
   });
 }
 
@@ -878,11 +984,9 @@ async function bulkStudentAction(target) {
 // ─── ALUMNI ───
 let _alumniReq = 0;
 async function loadAlumni(silent = false) {
-  const tbody = document.getElementById('alumni-tbody');
+  const tbody = document.getElementById('alumni-grid');
   if (!tbody) return;
-  if (!silent) {
-    tbody.innerHTML = `<tr><td colspan="6"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>`;
-  }
+  if (!silent) tbody.innerHTML = LOADING_CARDS;
   const reqId = ++_alumniReq;
   const params = new URLSearchParams({ page: alumniState.page, limit: STUDENTS_PAGE_SIZE, paid: 'true' });
   if (alumniState.q) params.set('q', alumniState.q);
@@ -901,9 +1005,7 @@ async function loadAlumni(silent = false) {
     if (!alumniState.q) setNavBadge('alumni-badge', alumniState.total);
   } catch(e) {
     if (reqId !== _alumniReq) return;
-    if (!silent) {
-      tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-text">${esc(e.message)}</div></div></td></tr>`;
-    }
+    if (!silent) tbody.innerHTML = emptyCards('⚠️', esc(e.message));
   }
 }
 
@@ -920,37 +1022,15 @@ function filterAlumni() {
 }
 
 function renderAlumni(alumni) {
-  const tbody = document.getElementById('alumni-tbody');
-  if (!tbody) return;
+  const grid = document.getElementById('alumni-grid');
+  if (!grid) return;
+  const count = document.getElementById('alumni-count');
+  if (count) count.textContent = alumniState.total ? `${alumniState.total.toLocaleString('en-IN')} alumni` : '';
   if (!alumni.length) {
-    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">🎓</div><div class="empty-state-text">${alumniState.q ? 'No alumni match your search' : 'No alumni yet — students appear here after completing payment'}</div></div></td></tr>`;
+    grid.innerHTML = emptyCards('🎓', alumniState.q ? 'No alumni match your search' : 'No alumni yet. Students appear here after they pay.');
     return;
   }
-  tbody.innerHTML = alumni.map(s => {
-    const name = jsArg(`${s.first_name} ${s.last_name}`);
-    return `
-    <tr>
-      <td>
-        <div style="display:flex;align-items:center;gap:10px;">
-          <div class="avatar is-ok">${esc(((s.first_name || '?')[0] || '?').toUpperCase())}</div>
-          <div>
-            <div style="font-weight:500;">${esc(s.first_name)} ${esc(s.last_name)}</div>
-            ${s.college ? `<div style="font-size:0.72rem;color:var(--text-muted);">${esc(s.college)}</div>` : ''}
-          </div>
-        </div>
-      </td>
-      <td style="color:var(--text-secondary);font-size:0.82rem;">${esc(s.email)}</td>
-      <td>${esc(s.domain || '—')}</td>
-      <td><span style="padding:4px 10px;border-radius:20px;font-size:0.72rem;font-weight:600;background:var(--ok-wash);border:1px solid var(--ok-line);color:var(--ok);">✓ Paid</span></td>
-      <td style="color:var(--text-muted);font-size:0.82rem;">${fmtDate(s.paid_at || s.created_at)}</td>
-      <td>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          ${s.batch_id ? `<button class="btn btn-sm btn-tone-accent" onclick="issueCertificate(${s.id}, ${Number(s.batch_id)}, ${name})">🏅 Certificate</button>` : ''}
-          <button class="btn btn-sm btn-tone-danger" onclick="deleteStudent(${s.id}, ${name}, ${jsArg(s.email)})" title="Permanently delete entire record from database">🗑️ Delete</button>
-        </div>
-      </td>
-    </tr>`;
-  }).join('');
+  grid.innerHTML = alumni.map(s => studentCard(s, { selectable: false, alumni: true })).join('');
 }
 
 // ─── NAME CHANGES ───
@@ -1355,9 +1435,9 @@ let selectedSubmissionIds = new Set();
 let allUrgentRequests = [];
 
 async function loadSubmissions() {
-  const tbody = document.getElementById('submissions-tbody');
-  if (!tbody) return;
-  tbody.innerHTML = `<tr><td colspan="8"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>`;
+  const grid = document.getElementById('submissions-grid');
+  if (!grid) return;
+  grid.innerHTML = LOADING_CARDS;
   selectedSubmissionIds.clear();
   updateSubmissionsBulkBar();
   const status = document.getElementById('submission-status-filter')?.value || 'pending';
@@ -1367,43 +1447,59 @@ async function loadSubmissions() {
     allSubmissions = data.submissions || [];
     renderSubmissions(allSubmissions);
   } catch(e) {
-    tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state"><div class="empty-state-text">${e.message}</div></div></td></tr>`;
+    grid.innerHTML = emptyCards('⚠️', esc(e.message));
   }
 }
 
 function renderSubmissions(submissions) {
-  const tbody = document.getElementById('submissions-tbody');
-  if (!tbody) return;
+  const grid = document.getElementById('submissions-grid');
+  if (!grid) return;
+  const count = document.getElementById('submissions-count');
+  if (count) count.textContent = submissions.length ? `${submissions.length} submission${submissions.length === 1 ? '' : 's'} · oldest first` : '';
   if (!submissions.length) {
-    tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state"><div class="empty-state-icon">📝</div><div class="empty-state-text">No submissions found</div></div></td></tr>`;
+    grid.innerHTML = emptyCards('🌿', 'Nothing here. All caught up!');
     return;
   }
-  tbody.innerHTML = submissions.map(s => `
-    <tr>
-      <td><input type="checkbox" class="submission-row-check" data-id="${s.id}" ${selectedSubmissionIds.has(s.id) ? 'checked' : ''} onchange="toggleSubmissionSelected(${s.id}, this.checked)" /></td>
-      <td>
-        <div style="font-weight:500;">${esc(s.first_name)} ${esc(s.last_name)}</div>
-        <div style="font-size:0.75rem;color:var(--text-muted);">${esc(s.domain)}</div>
-      </td>
-      <td style="color:var(--text-secondary);font-size:0.82rem;">${esc(s.email || '—')}</td>
-      <td>Week ${Number(s.week) || '—'}</td>
-      <td>${safeUrl(s.linkedin_url) ? `<a href="${safeUrl(s.linkedin_url)}" target="_blank" rel="noopener noreferrer" style="color:var(--info);">View Post ↗</a>` : esc(s.linkedin_url || '—')}</td>
-      <td style="color:var(--text-muted);font-size:0.8rem;">${fmtDate(s.submitted_at)}</td>
-      <td>${statusBadge(s.status)}</td>
-      <td>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          ${s.status === 'pending' ? `
-            <button class="btn btn-sm btn-tone-ok" onclick="approveSubmission(${s.id})">✅ Approve</button>
-            <button class="btn btn-sm btn-tone-danger" onclick="rejectSubmission(${s.id})">❌ Reject</button>
-          ` : '—'}
+  grid.innerHTML = submissions.map(s => {
+    const full = `${s.first_name || ''} ${s.last_name || ''}`.trim();
+    const url = safeUrl(s.linkedin_url);
+    const pending = s.status === 'pending';
+    const waitDays = pending && parseTs(s.submitted_at) ? (Date.now() - parseTs(s.submitted_at)) / 86400000 : 0;
+    return `
+    <article class="sc-card is-sub ${pending ? (waitDays > 2 ? 'is-late' : '') : `is-${esc(s.status)}`}${selectedSubmissionIds.has(s.id) ? ' is-selected' : ''}" onclick="openStudent(${Number(s.student_id)})">
+      <div class="sc-top">
+        ${pending ? `<label class="sc-check" onclick="event.stopPropagation()" title="Select">
+          <input type="checkbox" class="submission-row-check" data-id="${Number(s.id)}" aria-label="Select ${esc(full)} week ${Number(s.week)}" ${selectedSubmissionIds.has(s.id) ? 'checked' : ''} onchange="toggleSubmissionSelected(${Number(s.id)}, this.checked)" /></label>` : ''}
+        ${avatarHTML(full)}
+        <div class="sc-id">
+          <button type="button" class="sc-name" onclick="event.stopPropagation();openStudent(${Number(s.student_id)})">${esc(full)}</button>
+          <div class="sc-sub">${esc(s.domain || '—')}</div>
         </div>
-      </td>
-    </tr>`).join('');
+        <span class="sc-week">Week ${Number(s.week) || '—'}</span>
+      </div>
+      <div class="sc-email" title="${esc(s.email || '')}">✉️ ${esc(s.email || '—')}</div>
+      <div class="sc-tags">
+        ${statusBadge(s.status)}
+        ${Number(s.attempts) > 1 ? `<span class="sc-tag" title="Resubmitted after a rejection">🔁 Attempt ${Number(s.attempts)}</span>` : ''}
+        ${s.admin_note && !pending ? `<span class="sc-tag" title="${esc(s.admin_note)}">📝 Note</span>` : ''}
+      </div>
+      <div class="sc-foot">
+        <span class="sc-when${waitDays > 2 ? ' is-late' : ''}" title="${esc(fmtDateTime(s.submitted_at))}">Sent ${esc(timeAgo(s.submitted_at))}</span>
+        <div class="sc-actions">
+          ${url ? `<a class="pill-btn is-info" href="${url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">View post ↗</a>` : ''}
+          ${pending ? `
+            <button class="pill-btn is-ok" onclick="event.stopPropagation();approveSubmission(${Number(s.id)})">✓ Approve</button>
+            <button class="pill-btn is-danger" onclick="event.stopPropagation();rejectSubmission(${Number(s.id)})">✕ Reject</button>` : ''}
+        </div>
+      </div>
+    </article>`;
+  }).join('');
 }
 
 function toggleSubmissionSelected(id, checked) {
   if (checked) selectedSubmissionIds.add(id);
   else selectedSubmissionIds.delete(id);
+  document.querySelector(`.submission-row-check[data-id="${id}"]`)?.closest('.sc-card')?.classList.toggle('is-selected', checked);
   updateSubmissionsBulkBar();
 }
 
@@ -1415,13 +1511,14 @@ function toggleSelectAllSubmissions(checked) {
   document.querySelectorAll('.submission-row-check').forEach(cb => {
     const id = parseInt(cb.dataset.id);
     cb.checked = selectedSubmissionIds.has(id);
+    cb.closest('.sc-card')?.classList.toggle('is-selected', cb.checked);
   });
   updateSubmissionsBulkBar();
 }
 
 function clearSubmissionSelection() {
   selectedSubmissionIds.clear();
-  document.querySelectorAll('.submission-row-check').forEach(cb => cb.checked = false);
+  document.querySelectorAll('.submission-row-check').forEach(cb => { cb.checked = false; cb.closest('.sc-card')?.classList.remove('is-selected'); });
   const selectAll = document.getElementById('submissions-select-all');
   if (selectAll) selectAll.checked = false;
   updateSubmissionsBulkBar();
@@ -1840,6 +1937,34 @@ function analyticsCard(icon, value, label, sub) {
       ${sub ? `<div class="stat-card-sub">${sub}</div>` : ''}
     </div>`;
 }
+
+// ─── PHONE CARDS FOR EVERY OTHER TABLE ───
+// On narrow screens admin.css turns each table row into a card. Each cell needs its column name
+// next to the value, so copy the header text into data-label. One observer covers every
+// table any module renders (email, requests, reminders, analytics, recovery).
+function labelTables(root) {
+  (root || document).querySelectorAll('.table-wrap table').forEach(table => {
+    const heads = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
+    if (!heads.length) return;
+    table.querySelectorAll('tbody tr').forEach(tr => {
+      let col = 0;
+      [...tr.children].forEach(td => {
+        if (!td.hasAttribute('data-label')) td.setAttribute('data-label', heads[col] || '');
+        col += Number(td.getAttribute('colspan')) || 1;
+      });
+    });
+  });
+}
+(function watchTables() {
+  const app = document.getElementById('app');
+  if (!app || !window.MutationObserver) return;
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; labelTables(app); });
+  }).observe(app, { childList: true, subtree: true });
+})();
 
 // ─── INIT ───
 const savedKey = sessionStorage.getItem('skillme_admin_key');

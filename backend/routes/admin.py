@@ -107,9 +107,13 @@ async def get_stats(_: str = Depends(require_admin)):
              (SELECT COUNT(*) FROM urgent_requests WHERE status = 'pending') AS pending_urgent_requests,
              (SELECT COUNT(*) FROM change_requests
                 WHERE status IN ('pending', 'processing')) AS pending_change_requests,
-             (SELECT COUNT(*) FROM students WHERE date(created_at) = date('now')) AS apps_today,
-             (SELECT COUNT(*) FROM students WHERE created_at >= datetime('now', '-7 days')) AS apps_7d,
-             (SELECT COUNT(*) FROM students WHERE created_at >= datetime('now', '-14 days')
+             -- "Today" is the IST calendar day (created_at is UTC): from IST midnight, in UTC.
+             (SELECT COUNT(*) FROM students WHERE COALESCE(is_test, 0) = 0
+                AND created_at >= {IST_TODAY_START_UTC_SQL}) AS apps_today,
+             (SELECT COUNT(*) FROM students WHERE COALESCE(is_test, 0) = 0
+                AND created_at >= datetime('now', '-7 days')) AS apps_7d,
+             (SELECT COUNT(*) FROM students WHERE COALESCE(is_test, 0) = 0
+                AND created_at >= datetime('now', '-14 days')
                 AND created_at < datetime('now', '-7 days')) AS apps_prev_7d,
              (SELECT COUNT(DISTINCT e) FROM (
                 SELECT lower(email) AS e FROM otp_tokens
@@ -328,7 +332,12 @@ async def list_students(
                    CASE WHEN {paid_exists} THEN 1 ELSE 0 END AS has_paid,
                    (SELECT p.updated_at FROM payments p
                      WHERE p.student_id = s.id AND p.status = 'paid'
-                     ORDER BY p.updated_at DESC LIMIT 1) AS paid_at
+                     ORDER BY p.updated_at DESC LIMIT 1) AS paid_at,
+                   -- For the progress dots on each student card
+                   (SELECT group_concat(DISTINCT sub.week) FROM submissions sub
+                     WHERE sub.student_id = s.id AND sub.status = 'approved') AS weeks_approved,
+                   (SELECT group_concat(DISTINCT sub.week) FROM submissions sub
+                     WHERE sub.student_id = s.id AND sub.status = 'pending') AS weeks_pending
             FROM students s
             {where}
             ORDER BY s.created_at DESC, s.id DESC
@@ -1201,6 +1210,8 @@ REAL_PAYMENT_SQL = (
     "AND COALESCE(razorpay_payment_id, '') NOT LIKE 'pay_test%' "
     "AND COALESCE(razorpay_payment_id, '') NOT LIKE 'pay_mock%'"
 )
+# Start of today's IST calendar day, as a UTC timestamp comparable with created_at.
+IST_TODAY_START_UTC_SQL = "datetime(date('now', '+330 minutes'), '-330 minutes')"
 TOTAL_WEEKS = analytics_service.TOTAL_WEEKS
 ELIGIBLE_WEEKS = analytics_service.ELIGIBLE_WEEKS
 ANALYTICS_TTL_SECONDS = 60
@@ -1309,6 +1320,17 @@ async def analytics_website(
 async def analytics_data_quality(_: str = Depends(require_admin)):
     _, students = await _dataset()
     return await analytics_service.data_quality(db, students)
+
+
+@router.get("/students/{student_id}/profile", summary="Everything about one student, in one place")
+async def student_profile(student_id: int, _: str = Depends(require_admin)):
+    """Profile, journey stages and next step, weekly tasks, payments, certificates, email health,
+    requests, name changes, other tracks and a merged timeline. Flags use the analytics rollup."""
+    from services.student_profile_service import student_profile as build_profile
+    data = await build_profile(db, student_id)
+    if not data:
+        raise HTTPException(status_code=404, detail="Student not found")
+    return data
 
 
 @router.get("/students/{student_id}/journey", summary="One student's full timeline")
