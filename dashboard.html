@@ -741,7 +741,7 @@
 
   <!-- Milestone Celebration & Share Modal -->
   <div class="milestone-modal-overlay" id="milestone-modal">
-    <div class="milestone-modal-card" role="dialog" aria-modal="true" aria-labelledby="milestone-title">
+    <div class="milestone-modal-card" data-lenis-prevent role="dialog" aria-modal="true" aria-labelledby="milestone-title">
       <button type="button" class="milestone-modal-close" onclick="closeMilestoneModal()" aria-label="Close">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
       </button>
@@ -791,7 +791,7 @@
   <!-- Payment Modal — "issue your credentials" checkout. dashboard.js (renderPaymentModal) fills
        #payment-modal-body with the student's name, certificate preview and price breakdown. -->
   <div class="payment-modal-overlay" id="payment-modal">
-    <div class="payment-modal-card checkout-card" role="dialog" aria-modal="true" aria-labelledby="payment-modal-title">
+    <div class="payment-modal-card checkout-card" data-lenis-prevent role="dialog" aria-modal="true" aria-labelledby="payment-modal-title">
       <button type="button" class="payment-modal-close" onclick="closePaymentModal()" aria-label="Close">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
       </button>
@@ -802,7 +802,7 @@
   <!-- Stipend seat modal — the student confirms their seat with their own certificate ID.
        Two states: form -> confirmed. dashboard.js drives it (openStipendModal / submitStipendEntry). -->
   <div class="payment-modal-overlay" id="stipend-modal">
-    <div class="payment-modal-card stipend-modal-card" role="dialog" aria-modal="true" aria-labelledby="stipend-modal-title">
+    <div class="payment-modal-card stipend-modal-card" data-lenis-prevent role="dialog" aria-modal="true" aria-labelledby="stipend-modal-title">
       <button type="button" class="payment-modal-close" onclick="closeStipendModal()" aria-label="Close">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
       </button>
