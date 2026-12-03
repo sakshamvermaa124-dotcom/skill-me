@@ -308,6 +308,13 @@ class Database:
     resolved_at TIMESTAMP
 )""",
             """CREATE INDEX IF NOT EXISTS idx_support_status ON support_requests(status, created_at)""",
+            # v15: Turso bills every row a query scans. Without these, the admin email directory
+            # (5 per-student subqueries) and the per-student reminder/suppression lookups
+            # (lower(recipient_email) = ?) full-scan email_logs, and the dashboard's activation
+            # state full-scans otp_tokens. The plain email indexes can't serve lower(...) lookups.
+            "CREATE INDEX IF NOT EXISTS idx_email_logs_student ON email_logs(student_id, sent_at)",
+            "CREATE INDEX IF NOT EXISTS idx_email_logs_recipient_lower ON email_logs(lower(recipient_email), status)",
+            "CREATE INDEX IF NOT EXISTS idx_otp_email_lower ON otp_tokens(lower(email), used)",
         ]
         return migrations
 

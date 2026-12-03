@@ -7,6 +7,7 @@ link compatibility and because certificate IDs are derived from it). It is resol
 server-side, so a stale or missing value still finds the student's own certificate.
 """
 
+import asyncio
 import logging
 from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
 from fastapi.responses import Response
@@ -117,7 +118,9 @@ async def download_certificate(student_id: int, batch_id: int):
         logger.warning(f"Certificate record lookup failed for student {student['id']}: {e}")
 
     try:
-        pdf_bytes, cert_id = generate_certificate_pdf(dict(student), dict(enrollment), cert_id=cert_id, issued_on=issued_on)
+        # Off the event loop: on a fraction of a CPU, rendering inline would stall every other request.
+        pdf_bytes, cert_id = await asyncio.to_thread(
+            generate_certificate_pdf, dict(student), dict(enrollment), cert_id=cert_id, issued_on=issued_on)
     except Exception as e:
         logger.error(f"PDF generation failed: {e}")
         raise HTTPException(status_code=500, detail=f"Certificate generation failed: {e}")
