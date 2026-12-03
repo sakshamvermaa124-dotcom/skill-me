@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS enrollments (
     joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     completed_at TIMESTAMP,
     payment_unlocked_at TIMESTAMP,        -- set when an admin fulfills an urgent request below 50% completion
+    reminders_paused_until TIMESTAMP,     -- no task/engagement reminders before this (approved later start)
     FOREIGN KEY (student_id) REFERENCES students(id),
     FOREIGN KEY (batch_id) REFERENCES batches(id),
     UNIQUE(student_id, batch_id)
@@ -347,4 +348,27 @@ CREATE TABLE IF NOT EXISTS stipend_entries (
     cert_id TEXT NOT NULL UNIQUE,
     entered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX IF NOT EXISTS idx_stipend_entries_entered_at ON stipend_entries(entered_at)
+CREATE INDEX IF NOT EXISTS idx_stipend_entries_entered_at ON stipend_entries(entered_at);
+
+-- Change requests an intern files from the dashboard (later start, withdraw, switch
+-- Cloud / AWS -> DevOps). An admin approves or rejects, and approving applies the change itself
+-- (services/change_request_service.py). One request per type per internship, whatever the outcome.
+CREATE TABLE IF NOT EXISTS change_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id INTEGER NOT NULL,
+    batch_id INTEGER NOT NULL,
+    request_type TEXT NOT NULL,          -- start_date | withdraw | switch_track
+    payload TEXT,                        -- JSON: {"new_start_date": "YYYY-MM-DD"} | {"to_track": "devops"}
+    reason TEXT,                         -- the intern's own words
+    status TEXT NOT NULL DEFAULT 'pending',  -- pending | processing (being applied) | approved | rejected
+    admin_note TEXT,                     -- shown to the intern
+    outcome TEXT,                        -- what approving changed, shown to the intern
+    resolve_token TEXT,                  -- which admin call owns the request while it is 'processing'
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    resolved_at TIMESTAMP,
+    FOREIGN KEY (student_id) REFERENCES students(id),
+    FOREIGN KEY (batch_id) REFERENCES batches(id),
+    UNIQUE(batch_id, request_type)
+);
+CREATE INDEX IF NOT EXISTS idx_change_requests_status ON change_requests(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_change_requests_student ON change_requests(student_id)

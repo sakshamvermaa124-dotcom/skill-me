@@ -1157,6 +1157,43 @@ class EmailService:
             email_type="urgent_request_fulfilled",
         )
 
+    # Student change request answered (approved or rejected) — the only email in that flow
+    async def send_change_request_decision(
+        self,
+        first_name: str,
+        last_name: str,
+        email: str,
+        domain: str,
+        request_type: str,
+        approved: bool,
+        outcome: str | None = None,
+        admin_note: str | None = None,
+        student_id: int | None = None,
+        batch_id: int | None = None,
+    ) -> bool:
+        from services.change_request_service import LABELS
+        label = LABELS.get(request_type, "a change to your internship")
+        html = _render(
+            "change_request_decision.html",
+            first_name=first_name,
+            last_name=last_name,
+            domain_label=_domain_label(domain),
+            request_label=label,
+            approved=approved,
+            outcome=outcome,
+            admin_note=admin_note,
+        )
+        subject = f"{label}: {'approved' if approved else 'not approved'} — SkillMe"
+        return await _send_and_log(
+            email,
+            f"{first_name} {last_name}",
+            subject,
+            html,
+            email_type="change_request_approved" if approved else "change_request_rejected",
+            student_id=student_id,
+            batch_id=batch_id,
+        )
+
     # Task inactivity reminder
     async def send_task_reminder(
         self,

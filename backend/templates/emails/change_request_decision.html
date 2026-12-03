@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+
+{% block title %}{% if approved %}Your request is approved{% else %}About your request{% endif %} — SkillMe{% endblock %}
+{% block preheader %}{% if approved %}{{ request_label }}: approved and done.{% else %}{{ request_label }}: not approved.{% endif %}{% endblock %}
+
+{% block body %}
+{{ ui.eyebrow("Your request") }}
+{% if approved %}
+{{ ui.title("Approved, " ~ first_name) }}
+{% call ui.p() %}
+  Your request is approved and the change is already made. Nothing else to do.
+{% endcall %}
+{% else %}
+{{ ui.title("About your request, " ~ first_name) }}
+{% call ui.p() %}
+  We can't approve your request this time. Your internship continues as before.
+{% endcall %}
+{% endif %}
+
+{% call ui.info_table() %}
+  {{ ui.row("Track", domain_label) }}
+  {{ ui.row("Request", request_label) }}
+  {{ ui.row("Status", ui.badge("Approved", "ok") if approved else ui.badge("Not approved", "warn"), last=true) }}
+{% endcall %}
+
+{% if approved and outcome %}
+{% call ui.note("ok") %}<strong style="color:#0a0a0a;">What changed:</strong> {{ outcome }}{% endcall %}
+{% endif %}
+
+{% if admin_note %}
+{% call ui.note("accent") %}<strong style="color:#0a0a0a;">Note from the team:</strong> {{ admin_note }}{% endcall %}
+{% endif %}
+
+{% if not approved %}
+{% call ui.p(size=14, mb=0) %}
+  <br>Each request can be made once, so this one can't be sent again. Questions? Just reply.
+{% endcall %}
+{% endif %}
+
+{% call ui.actions(mt=24) %}
+  {{ ui.button(dashboard_url, "Open my dashboard") }}
+{% endcall %}
+{% endblock %}

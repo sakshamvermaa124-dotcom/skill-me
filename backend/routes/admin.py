@@ -105,6 +105,8 @@ async def get_stats(_: str = Depends(require_admin)):
                 WHERE status = 'paid' AND {REAL_PAYMENT_SQL}) AS total_alumni,
              (SELECT COUNT(*) FROM submissions WHERE status = 'pending') AS pending_submissions,
              (SELECT COUNT(*) FROM urgent_requests WHERE status = 'pending') AS pending_urgent_requests,
+             (SELECT COUNT(*) FROM change_requests
+                WHERE status IN ('pending', 'processing')) AS pending_change_requests,
              (SELECT COUNT(*) FROM students WHERE date(created_at) = date('now')) AS apps_today,
              (SELECT COUNT(*) FROM students WHERE created_at >= datetime('now', '-7 days')) AS apps_7d,
              (SELECT COUNT(*) FROM students WHERE created_at >= datetime('now', '-14 days')
@@ -140,7 +142,7 @@ async def get_stats(_: str = Depends(require_admin)):
              ) AS eligible_unpaid"""
     ) or {}
     keys = ("total_students", "pending_applications", "shortlisted_students", "enrolled_students",
-            "total_alumni", "pending_submissions", "pending_urgent_requests",
+            "total_alumni", "pending_submissions", "pending_urgent_requests", "pending_change_requests",
             "apps_today", "apps_7d", "apps_prev_7d", "active_7d", "eligible_unpaid",
             "subs_7d", "subs_prev_7d", "enrolled_7d", "approved_30d", "rejected_30d", "completed_total")
     out = {k: row.get(k) or 0 for k in keys}
@@ -577,6 +579,7 @@ async def delete_student(student_id: int, force: bool = False, _: str = Depends(
         await db.execute("DELETE FROM certificates WHERE student_id = ?", (student_id,))
         await db.execute("DELETE FROM payments WHERE student_id = ?", (student_id,))
         await db.execute("DELETE FROM urgent_requests WHERE student_id = ?", (student_id,))
+        await db.execute("DELETE FROM change_requests WHERE student_id = ?", (student_id,))
         await db.execute("DELETE FROM enrollments WHERE student_id = ?", (student_id,))
         await db.execute("DELETE FROM referral_codes WHERE student_id = ?", (student_id,))
         await db.execute(
@@ -598,6 +601,7 @@ async def delete_student(student_id: int, force: bool = False, _: str = Depends(
                 await db.execute("DELETE FROM progress WHERE batch_id = ?", (b_id,))
                 await db.execute("DELETE FROM submissions WHERE batch_id = ?", (b_id,))
                 await db.execute("DELETE FROM urgent_requests WHERE batch_id = ?", (b_id,))
+                await db.execute("DELETE FROM change_requests WHERE batch_id = ?", (b_id,))
                 await db.execute("UPDATE email_logs SET batch_id = NULL WHERE batch_id = ?", (b_id,))
                 await db.execute("DELETE FROM batches WHERE id = ?", (b_id,))
 
@@ -748,6 +752,70 @@ async def bulk_reject_submissions(
         if r.get("status") == "rejected" and not r.get("already"):
             await _notify_task_rejected(background_tasks, r["submission_id"], r["admin_note"])
     return {"status": "done", "results": results}
+
+
+# ──────────────────────────────────────────────
+# Student change requests (later start, withdraw, AWS -> DevOps)
+# Approving applies the change itself; the student gets one email either way.
+# ──────────────────────────────────────────────
+
+@router.get("/change-requests", summary="List student change requests")
+async def list_change_requests(status: str | None = "pending", _: str = Depends(require_admin)):
+    """status: pending (default) | approved | rejected | '' for all."""
+    from services import change_request_service as cr
+    rows = await cr.list_requests(status or None)
+    return {"count": len(rows), "requests": rows, "pending": await cr.pending_count()}
+
+
+async def _email_change_decision(background_tasks: BackgroundTasks | None, result: dict) -> None:
+    if not result.get("email"):
+        return
+    await _queue_email(
+        background_tasks,
+        email_service.send_change_request_decision,
+        first_name=result["first_name"],
+        last_name=result["last_name"],
+        email=result["email"],
+        domain=result["domain"],
+        request_type=result["request_type"],
+        approved=result["status"] == "approved",
+        outcome=result.get("outcome"),
+        admin_note=result.get("admin_note"),
+        student_id=result.get("student_id"),
+        batch_id=result.get("batch_id"),
+    )
+
+
+@router.post("/change-requests/{request_id}/approve", summary="Approve a change request and apply it")
+async def approve_change_request(
+    request_id: int, req: ReviewSubmissionRequest = ReviewSubmissionRequest(),
+    background_tasks: BackgroundTasks = None,
+    _: str = Depends(require_admin),
+):
+    """Re-checks the rules, applies the change (dates, track, withdrawal…) and emails the student."""
+    from services import change_request_service as cr
+    try:
+        result = await cr.approve(request_id, req.admin_note)
+    except cr.ChangeRequestError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+    await _email_change_decision(background_tasks, result)
+    return result
+
+
+@router.post("/change-requests/{request_id}/reject", summary="Reject a change request")
+async def reject_change_request(
+    request_id: int, req: ReviewSubmissionRequest = ReviewSubmissionRequest(),
+    background_tasks: BackgroundTasks = None,
+    _: str = Depends(require_admin),
+):
+    """Marks it rejected (the student can't ask for the same thing again) and emails the student."""
+    from services import change_request_service as cr
+    try:
+        result = await cr.reject(request_id, req.admin_note)
+    except cr.ChangeRequestError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+    await _email_change_decision(background_tasks, result)
+    return result
 
 
 # ──────────────────────────────────────────────

@@ -50,7 +50,7 @@ async def get_inactive_students() -> list[dict]:
                 SELECT MAX(sub.submitted_at)
                 FROM submissions sub
                 WHERE sub.student_id = s.id AND sub.batch_id = e.batch_id
-            ), e.joined_at) AS last_activity
+            ), CASE WHEN b.start_date > e.joined_at THEN b.start_date ELSE e.joined_at END) AS last_activity
         FROM students s
         JOIN enrollments e ON e.student_id = s.id
         JOIN batches b ON b.id = e.batch_id
@@ -67,7 +67,10 @@ async def get_inactive_students() -> list[dict]:
               SELECT MAX(sub.submitted_at)
               FROM submissions sub
               WHERE sub.student_id = s.id AND sub.batch_id = e.batch_id
-          ), e.joined_at)) >= ?
+          ), CASE WHEN b.start_date > e.joined_at THEN b.start_date ELSE e.joined_at END)) >= ?
+          -- Paused by an approved change request (a later start date)
+          AND (e.reminders_paused_until IS NULL
+               OR julianday(e.reminders_paused_until) <= julianday('now'))
           -- Cooldown: no reminder sent in last M days
           AND NOT EXISTS (
               SELECT 1 FROM email_logs el

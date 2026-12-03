@@ -315,6 +315,9 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_email_logs_student ON email_logs(student_id, sent_at)",
             "CREATE INDEX IF NOT EXISTS idx_email_logs_recipient_lower ON email_logs(lower(recipient_email), status)",
             "CREATE INDEX IF NOT EXISTS idx_otp_email_lower ON otp_tokens(lower(email), used)",
+            # v16: student change requests (services/change_request_service.py). The table itself
+            # is in schema.sql; these columns are added to enrollments on existing databases.
+            "ALTER TABLE enrollments ADD COLUMN reminders_paused_until TIMESTAMP",
         ]
         return migrations
 

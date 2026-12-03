@@ -93,7 +93,17 @@ SEO = {
             ('Do I need AWS experience for this AWS cloud internship?',
              'No. Week 1 starts at beginner level with a safe account setup. A 5-minute screening quiz checks you '
              'have the basics.'),
-        ]),
+            ('Do I need a credit card for the AWS internship?',
+             'Yes. You work in your own AWS account, and AWS asks for a debit or credit card (or UPI AutoPay in India) '
+             'when you sign up, even for the free tier. SkillMe does not provide cloud accounts. Week 1 sets up a budget '
+             'alert so you are warned before any charge. If you cannot add a card, choose the DevOps internship, which '
+             'uses free tools and needs no card.'),
+        ],
+        # Shown under the Apply button, before anyone applies (support emails: interns enrolled, then hit the card step).
+        notice=('<strong>You\'ll need your own AWS account.</strong> AWS asks for a card (or UPI AutoPay) at '
+                'sign-up, even on the free tier. No card? The <a href="/internships/devops">DevOps internship</a> '
+                'needs none.'),
+    ),
     'devops': dict(
         title='DevOps Internship Remote, Open Worldwide (4 Weeks) | SkillMe',
         description='Remote DevOps internship, open worldwide. Docker, Compose, GitHub Actions CI/CD and deployment in 4 reviewed weekly milestones.',
@@ -769,6 +779,8 @@ def render_track(t, projects, all_tracks):
         title, description, h1 = seo['title'], seo['description'], seo['h1']
         lead = esc(fill(seo['answer'], t, projects) + f' Top performers earn a stipend of {STIPEND}.')
     faq = track_faq(t, projects)
+    notice = (f'\n        <p class="ip-notice" role="note">{seo["notice"]}</p>'
+              if seo and seo.get('notice') else '')
 
     graph = [
         breadcrumbs(('SkillMe', SITE + '/'), ('Internships', url_for()), (f'{noun} internship', canonical)),
@@ -819,7 +831,7 @@ def render_track(t, projects, all_tracks):
         <div class="ip-actions">
           <a href="{apply_url}" class="btn btn-primary btn-lg">Apply for this internship {ARROW}</a>
           <a href="#weeks" class="btn btn-secondary btn-lg">See the 4 weeks</a>
-        </div>
+        </div>{notice}
         <ul class="ip-facts" role="list" aria-label="Internship at a glance">
           <li><span class="ip-fact-value mono">4 weeks</span><span class="ip-fact-label">one milestone a week</span></li>
           <li><span class="ip-fact-value mono">{esc(first['weeks']['1']['est_hours'])} hrs</span><span class="ip-fact-label">per weekly milestone</span></li>

@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="theme.css?v=6b34a17087">
-  <link rel="stylesheet" href="admin.css?v=a0190cdb9f">
+  <link rel="stylesheet" href="admin.css?v=f0d7e82ccb">
   <script src="theme.js?v=515b2d143f" defer></script>
 </head>
 <body>
@@ -99,6 +99,13 @@
         </svg>
         Urgent Requests
         <span class="nav-badge is-warn" id="urgent-requests-badge" style="display:none">0</span>
+      </div>
+      <div class="nav-item" id="nav-change-requests" onclick="navigate('change-requests')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8M8 13h5"/>
+        </svg>
+        Student Requests
+        <span class="nav-badge is-warn" id="change-requests-badge" style="display:none">0</span>
       </div>
       <div class="nav-section-label" style="margin-top:12px;">Growth</div>
       <div class="nav-item" id="nav-analytics" onclick="navigate('analytics')">
@@ -639,6 +646,43 @@
       </div>
     </section>
 
+    <!-- ─── STUDENT REQUESTS PAGE (later start, withdraw, AWS -> DevOps) ─── -->
+    <section class="page" id="page-change-requests">
+      <div class="filter-row">
+        <select class="filter-select" id="change-request-status-filter" aria-label="Filter student requests by status" onchange="loadChangeRequests()">
+          <option value="pending">Waiting for you</option>
+          <option value="approved">Approved</option>
+          <option value="rejected">Rejected</option>
+          <option value="">All</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" onclick="loadChangeRequests()" aria-label="Refresh student requests">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
+            <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+          </svg>
+        </button>
+      </div>
+
+      <div class="panel">
+        <div class="table-wrap">
+          <table id="change-requests-table">
+            <thead>
+              <tr>
+                <th>Student</th>
+                <th>Request</th>
+                <th>Reason</th>
+                <th>If approved</th>
+                <th>Sent</th>
+                <th>Decision</th>
+              </tr>
+            </thead>
+            <tbody id="change-requests-tbody">
+              <tr><td colspan="6"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
     <!-- ─── ANNOUNCEMENTS PAGE ─── -->
     <!-- ─── NAME CHANGES PAGE ─── -->
     <section class="page" id="page-name-changes">
@@ -782,7 +826,7 @@
 </div>
 
 <script src="config.js?v=a6d0001538" defer></script>
-<script src="admin.js?v=e19792370e" defer></script>
+<script src="admin.js?v=8c675a870b" defer></script>
 <script src="admin-email.js?v=43c0a85d46" defer></script>
 <script src="admin-recovery.js?v=f85f90e16f" defer></script>
 <script src="admin-geo.js?v=ad65a779fe" defer></script>

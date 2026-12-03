@@ -19,6 +19,7 @@ from services.enrollment_service import enrollment_service
 from services.name_change_service import NameChangeError, change_name, name_status
 from services.stipend_service import StipendError, enter_stipend, stipend_status
 from services.doc_dates_service import DocDatesError, change_start_date, doc_dates_status
+from services import change_request_service as change_requests
 from services import credential_reminder_service as cred_funnel
 from services.payment_service import phone_pay_region
 from services import pricing
@@ -97,6 +98,13 @@ class FunnelStepRequest(BaseModel):
     step: str = Field(..., max_length=40)
     student_id: int
     batch_id: int | None = None
+
+
+class ChangeRequestBody(BaseModel):
+    student_id: int
+    request_type: str = Field(..., max_length=20, description="start_date | withdraw | switch_track")
+    reason: str = Field(..., max_length=600)
+    new_start_date: str | None = Field(None, max_length=10, description="YYYY-MM-DD, for start_date only")
 
 
 class UrgentRequestRequest(BaseModel):
@@ -386,6 +394,8 @@ async def _progress_for_student(student: dict) -> dict:
             # Joining / completion dates on the documents, and the window the student may
             # move the joining date within. None until a certificate is issued.
             "doc_dates": await doc_dates_status(student["id"], enrollment["batch_id"] if enrollment else None),
+            # One-chance requests (later start, withdraw, AWS -> DevOps) and their answers.
+            "change_requests": await change_requests.status_for_student(student["id"]) if enrollment else None,
             # 'in' | 'intl' | None — picks the default payment options (cards only abroad).
             "pay_region": _pay_region(student),
             # The one certificate price this student sees and pays ({currency, amount, label}).
@@ -483,6 +493,23 @@ async def update_start_date(req: UpdateStartDateRequest, me: dict = Depends(requ
     try:
         return await change_start_date(req.student_id, enrollment["batch_id"], req.start_date)
     except DocDatesError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+
+
+@router.post("/change-requests", summary="Ask for one change to the internship (reviewed by an admin)")
+async def create_change_request(req: ChangeRequestBody, me: dict = Depends(require_student)):
+    """
+    Files one request for a later start date, withdrawal, or (active Cloud / AWS interns only) a
+    switch to DevOps. Each kind can be asked once per internship and one can be under review at a
+    time. An admin approves or rejects it; approving applies the change automatically.
+    Returns the updated Requests card state.
+    """
+    await _assert_owns(me, req.student_id)
+    try:
+        return await change_requests.create_request(
+            req.student_id, req.request_type, req.reason, req.new_start_date
+        )
+    except change_requests.ChangeRequestError as e:
         raise HTTPException(status_code=e.status, detail=e.message)
 
 

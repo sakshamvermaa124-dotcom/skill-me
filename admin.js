@@ -64,6 +64,7 @@ const PAGE_META = {
   email:     { title: 'Email Settings', subtitle: 'Brevo SMTP relay — test and monitor email delivery' },
   submissions: { title: 'Submissions', subtitle: 'Review and approve/reject weekly LinkedIn submissions' },
   'urgent-requests': { title: 'Urgent Requests', subtitle: 'Expedited (24h) certificate/LOR/portfolio processing requests' },
+  'change-requests': { title: 'Student Requests', subtitle: 'Approve and the change is applied for you. The student is emailed either way.' },
   'name-changes': { title: 'Name Changes', subtitle: 'Every time a student changed the name printed on their documents (max 2 each)' },
   recovery:  { title: 'Student Recovery', subtitle: 'Move students from enrollment to first task and through all four weeks' },
 };
@@ -172,6 +173,7 @@ function navigate(page) {
   if (page === 'email') { loadEmailStatus(); loadEmailQuota(); loadEmailDirectory(); loadEmailLogs(); loadEmailAggStats(); }
   if (page === 'submissions') loadSubmissions();
   if (page === 'urgent-requests') loadUrgentRequests();
+  if (page === 'change-requests') loadChangeRequests();
   if (page === 'name-changes') loadNameChanges();
   if (page === 'reminders') loadInactiveStudents();
 }
@@ -323,6 +325,8 @@ function renderStats(data) {
         onclick: "navigate('analytics');anTab('payments')" })}
       ${data.pending_urgent_requests ? actionTile({ count: data.pending_urgent_requests, label: 'Urgent requests', tone: 'danger',
         meta: 'paid for 24-hour processing', onclick: "navigate('urgent-requests')" }) : ''}
+      ${data.pending_change_requests ? actionTile({ count: data.pending_change_requests, label: 'Student requests', tone: 'warn',
+        meta: 'later start, withdraw, track switch', onclick: "navigate('change-requests')" }) : ''}
     </div>`;
 
   const kpis = document.getElementById('pulse-grid');
@@ -354,6 +358,7 @@ function renderStats(data) {
   setNavBadge('submissions-badge', data.pending_submissions);
   setNavBadge('alumni-badge', data.total_alumni);
   updateUrgentRequestsBadge(data.pending_urgent_requests || 0);
+  setNavBadge('change-requests-badge', data.pending_change_requests || 0);
 }
 
 // Students page country dropdown, from the countries we actually have.
@@ -1598,6 +1603,82 @@ async function rejectUrgentRequest(id) {
     loadStats(true);
   } catch(e) {
     toast(e.message, 'error');
+  }
+}
+
+// ─── STUDENT REQUESTS (one chance each; approving applies the change) ───
+const CR_LABELS = {
+  start_date: 'Later start date',
+  withdraw: 'Withdraw',
+  switch_track: 'AWS → DevOps',
+};
+
+async function loadChangeRequests() {
+  const tbody = document.getElementById('change-requests-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = `<tr><td colspan="6"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>`;
+  const status = document.getElementById('change-request-status-filter')?.value ?? 'pending';
+  try {
+    const data = await api(`/api/admin/change-requests?status=${encodeURIComponent(status)}`);
+    renderChangeRequests(data.requests || []);
+    setNavBadge('change-requests-badge', data.pending || 0);
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-text">${esc(e.message)}</div></div></td></tr>`;
+  }
+}
+
+function renderChangeRequests(rows) {
+  const tbody = document.getElementById('change-requests-tbody');
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">✓</div><div class="empty-state-text">All clear. No requests waiting.</div></div></td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(r => {
+    const label = CR_LABELS[r.type] || r.type;
+    const detail = r.type === 'start_date' && r.new_start_date
+      ? `<div class="cr-sub">${r.start_date ? `${esc(fmtDate(r.start_date))} → ` : ''}${esc(fmtDate(r.new_start_date))}</div>` : '';
+    const progress = `<div class="cr-sub">${r.approved_weeks}/4 approved · ${r.submissions} submitted</div>`;
+    const decision = r.status === 'pending' ? `
+        <div class="cr-decide">
+          <input class="form-input cr-note" id="cr-note-${r.id}" maxlength="500" placeholder="Note (optional)" aria-label="Note to the student">
+          <div class="cr-actions">
+            <button class="btn btn-sm btn-tone-ok" onclick="decideChangeRequest(${r.id}, 'approve')">Approve</button>
+            <button class="btn btn-sm btn-tone-danger" onclick="decideChangeRequest(${r.id}, 'reject')">Reject</button>
+          </div>
+        </div>`
+      : `${statusBadge(r.status)}<div class="cr-sub">${esc(fmtDate(r.resolved_at))}</div>${r.admin_note ? `<div class="cr-sub">Note: ${esc(r.admin_note)}</div>` : ''}`;
+    return `
+      <tr data-cr="${r.id}">
+        <td>
+          <div style="font-weight:500;">${esc(r.name)}</div>
+          <div class="cr-sub">${esc(r.email)}${r.domain ? ` · ${esc(r.domain)}` : ''}</div>
+        </td>
+        <td><div style="font-weight:500;">${esc(label)}</div>${detail}${progress}</td>
+        <td class="cr-reason">${esc(r.reason || '—')}</td>
+        <td class="cr-effect">${esc(r.status === 'approved' && r.outcome ? r.outcome : r.effect)}</td>
+        <td style="color:var(--text-muted);font-size:0.8rem;white-space:nowrap;">${fmtDate(r.created_at)}</td>
+        <td>${decision}</td>
+      </tr>`;
+  }).join('');
+}
+
+async function decideChangeRequest(id, action) {
+  const row = document.querySelector(`tr[data-cr="${id}"]`);
+  const note = (document.getElementById(`cr-note-${id}`)?.value || '').trim();
+  const effect = row?.querySelector('.cr-effect')?.textContent || '';
+  const ask = action === 'approve'
+    ? `Approve?\n\n${effect}\n\nApplied now. The student is emailed.`
+    : "Reject?\n\nNothing changes. The student is emailed and can't send this request again.";
+  if (!confirm(ask)) return;
+  row?.querySelectorAll('button').forEach(b => { b.disabled = true; });
+  try {
+    await api(`/api/admin/change-requests/${id}/${action}`, { method: 'POST', body: JSON.stringify({ admin_note: note || null }) });
+    toast(action === 'approve' ? 'Approved and applied' : 'Rejected');
+    loadChangeRequests();
+    loadStats(true);
+  } catch (e) {
+    toast(e.message, 'error');
+    row?.querySelectorAll('button').forEach(b => { b.disabled = false; });
   }
 }
 

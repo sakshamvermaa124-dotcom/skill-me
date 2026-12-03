@@ -938,6 +938,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Header, sidebar, document links and the "Name on your credentials" card.
     applyStudentName(student);
+    // One-chance requests (Help panel card + Home notice) — dashboard-requests.js
+    if (typeof window.renderChangeRequests === 'function') window.renderChangeRequests(student);
 
     // Progress
     let totalAssigned = (data.summary && data.summary.total_tasks) || 4;

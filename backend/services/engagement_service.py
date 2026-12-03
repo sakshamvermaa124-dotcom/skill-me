@@ -320,6 +320,7 @@ async def run_tick(now: datetime | None = None, throttle: float = SEND_THROTTLE_
         return summary
     rows, _ = await seg.load_recovery_rows(now, include_test=(mode != "live"))
     rows = [r for r in rows if r["eligibility"] == "active"]  # automation never touches ended cohorts
+    rows = [r for r in rows if not r.get("paused")]  # held by an approved later start date
     plans = await plan_automatic(rows, cfg, now, include_dry=(mode != "live"))
     for p in plans:
         summary["evaluated"] += 1

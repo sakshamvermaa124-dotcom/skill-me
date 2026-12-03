@@ -110,13 +110,15 @@ def eligibility(s: dict, start: datetime | None, now: datetime, grace_days: int)
 async def _batch_info() -> dict[int, dict]:
     """student_id -> {batch_id, start (batch.start_date or enrollment join)} for the live enrollment."""
     rows = await db.fetch_all(
-        """SELECT e.student_id, e.batch_id, datetime(COALESCE(b.start_date, e.joined_at)) AS start_at
+        """SELECT e.student_id, e.batch_id, datetime(COALESCE(b.start_date, e.joined_at)) AS start_at,
+                  datetime(e.reminders_paused_until) AS paused_until
            FROM enrollments e LEFT JOIN batches b ON b.id = e.batch_id
            WHERE e.status != 'dropped' ORDER BY e.id"""
     )
     out: dict[int, dict] = {}
     for r in rows:
-        out[r["student_id"]] = {"batch_id": r["batch_id"], "start": an.parse_ts(r["start_at"])}
+        out[r["student_id"]] = {"batch_id": r["batch_id"], "start": an.parse_ts(r["start_at"]),
+                                "paused_until": an.parse_ts(r["paused_until"])}
     return out
 
 
@@ -129,7 +131,9 @@ def enrich(s: dict, binfo: dict | None, cfg: dict, now: datetime, last_approved_
     approved = s["weeks_approved_set"]
     last_approved = max(approved) if approved else 0
     start = info.get("start") or s["enrolled_ts"]
+    # An approved later start holds automatic emails until the new start date.
     elig = eligibility(s, start, now, cfg["grace_days"])
+    paused_until = info.get("paused_until")
     return {
         "id": s["id"], "batch_id": info.get("batch_id"), "name": s["name"], "email": s["email"],
         "domain_key": s["domain_key"], "domain_label": s["domain_label"],
@@ -141,6 +145,7 @@ def enrich(s: dict, binfo: dict | None, cfg: dict, now: datetime, last_approved_
         "last_activity_ts": last, "days_idle": days_idle,
         "inactive": bool(stage and stage != "completed" and last and last < now - timedelta(days=cfg["inactive_days"])),
         "eligibility": elig, "holdout": is_holdout(s["id"], cfg["holdout_pct"]),
+        "paused": bool(paused_until and paused_until > now),
         "is_test": bool(s["is_test"]), "is_completed": s["is_completed"],
         "last_approved_ts": last_approved_ts, "weeks_reached": s["weeks_reached"],
     }

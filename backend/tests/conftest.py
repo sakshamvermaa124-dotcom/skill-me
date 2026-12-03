@@ -242,6 +242,7 @@ def mock_email_service():
     mock.send_credentials_waiting = AsyncMock(return_value=True)
     mock.send_test_email = AsyncMock(return_value=True)
     mock.send_activation = AsyncMock(return_value=True)
+    mock.send_change_request_decision = AsyncMock(return_value=True)
     return mock
 
 
@@ -325,6 +326,7 @@ async def client() -> AsyncGenerator[httpx.AsyncClient, None]:
         patch("services.auth_service.db", test_db),
         patch("services.enrollment_service.db", test_db),
         patch("services.urgent_request_service.db", test_db),
+        patch("services.change_request_service.db", test_db),
         patch("routes.tasks.db", test_db),
         patch("services.submission_service.db", test_db),
         patch("services.certificate_service.db", test_db),
