@@ -1883,9 +1883,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // ─────────────────────────────────────────────────────────────
   // Credential checkout
   // The modal answers, in order, what a student weighs before paying: is this really mine
-  // (their name on a certificate preview), what do I get, is it fair (the fee keeps out fakes,
-  // listed right with what they get), then the button with the price. Few words on purpose:
-  // every extra line is one more reason to hesitate.
+  // (their name and dates on a certificate preview), what exactly do I get, what's the upside
+  // (stipend seat, fee refunded if picked), why a fee at all, what happens when I pay, and is
+  // the payment safe. The pay button stays pinned so the answer is always one tap away.
   // ─────────────────────────────────────────────────────────────
   const ICON_CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
   const ICON_TROPHY = svgIcon(16, CRED_ICON_PATHS.trophy, 2);
@@ -1909,6 +1909,15 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
+  // Short date for the certificate preview, e.g. "4 Nov 2026". Same dates the real certificate prints.
+  function checkoutDay(ymd) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(ymd || ''));
+    if (!m) return '';
+    return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  // Every line here is true of what is issued (see certificate.html, lor.html, portfolio.js,
+  // refunds.html). Trust comes from being specific, so no line promises more than the product does.
   function renderPaymentModal(student, data) {
     const body = document.getElementById('payment-modal-body');
     if (!body) return;
@@ -1919,7 +1928,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const completed = done >= 3;
     const first = escHtml(firstNameOf(s) || 'You');
     const track = describeDomain((data.progress && data.progress[0] && data.progress[0].domain) || s.domain).label;
-    const price = certPriceLabel();
+    const price = escHtml(certPriceLabel());
+    const dd = s.doc_dates || {};
+    const period = dd.start_date && dd.end_date ? `${checkoutDay(dd.start_date)} – ${checkoutDay(dd.end_date)}` : '';
+    const ICON_QR = svgIcon(28, '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>', 1.6);
+
+    const items = [
+      { icon: 'award', title: 'Verified certificate',
+        text: 'PDF with your own certificate ID and a QR code. Add it to LinkedIn in one click.',
+        extra: ` <button type="button" class="link-btn checkout-proof" aria-expanded="false" aria-controls="recruiter-view" onclick="toggleRecruiterView(this)">See what a recruiter sees</button>` },
+      { icon: 'file', title: 'Letter of recommendation',
+        text: 'Signed by Saksham Verma, Founder. Lists the skills of your track. PDF.' },
+      { icon: 'globe', title: 'Proof-of-work portfolio',
+        text: 'A public page with your approved weekly work. One link to send to any recruiter.' },
+    ];
 
     body.innerHTML = `
       <div class="checkout-hero">
@@ -1928,38 +1950,62 @@ document.addEventListener('DOMContentLoaded', () => {
             <span class="cert-preview-brand">SkillMe</span>
             <span class="cert-preview-seal">${ICON_CHECK}Verified</span>
           </div>
-          <div class="cert-preview-kicker">Certificate of Completion</div>
+          <div class="cert-preview-kicker">Certificate of Achievement</div>
           <div class="cert-preview-name">${escHtml(s.name || '')}</div>
-          <div class="cert-preview-track">${escHtml(track)} Internship</div>
-          <div class="cert-preview-foot"><span>ID&nbsp;SM-••••-••••-••••</span><span>Issued on payment</span></div>
+          <div class="cert-preview-track">${escHtml(track)} Internship · 4 weeks</div>
+          ${period ? `<div class="cert-preview-dates">${escHtml(period)}</div>` : ''}
+          <div class="cert-preview-foot">
+            <div class="cert-preview-sign"><span class="cert-preview-sig">Saksham Verma</span><span>Founder, SkillMe</span></div>
+            <div class="cert-preview-qr">${ICON_QR}<span>SM-••••-••••</span></div>
+          </div>
         </div>
       </div>
 
       <div class="checkout-main">
-        <p class="checkout-eyebrow">${completed ? `${done} of ${total} weeks approved` : 'Priority request approved'}</p>
+        <p class="checkout-eyebrow tone-ok">${ICON_CHECK}${completed ? `${done} of ${total} weeks approved by reviewers` : 'Priority request approved'}</p>
         <h2 class="checkout-title" id="payment-modal-title" tabindex="-1">${completed ? `${first}, you've earned this.` : `${first}, your credentials are ready.`}</h2>
-        <p class="checkout-sub">You never paid to take part. You pay once, now that you've finished.</p>
+        <p class="checkout-sub">The internship was free. One payment issues all three documents in your name, and anyone can verify them, for life.</p>
 
+        <p class="checkout-section">You get, the moment you pay</p>
         <ul class="checkout-includes">
-          ${CREDENTIAL_ITEMS.map(([t, d], i) => `<li><span class="checkout-tick">${ICON_CHECK}</span><div><strong>${t}</strong><span>${d}${i === 0 ? ' · <button type="button" class="link-btn checkout-proof" aria-expanded="false" aria-controls="recruiter-view" onclick="toggleRecruiterView(this)">See how</button>' : ''}</span>${i === 0 ? recruiterViewHtml(s.name, track) : ''}</div></li>`).join('')}
-          <li class="is-stipend"><span class="checkout-tick">${ICON_TROPHY}</span><div><strong>Stipend seat</strong><span>Up to $100 a month · 8–10 interns picked monthly</span></div></li>
-          <li class="is-fair"><span class="checkout-tick">${credIcon('shield', 16)}</span><div><strong>Only genuine interns compete</strong><span>The fee keeps out fake accounts and duplicate entries</span></div></li>
+          ${items.map((it, i) => `<li><span class="checkout-icon">${credIcon(it.icon, 18)}</span><div><strong>${it.title}</strong><span>${it.text}${it.extra || ''}</span>${i === 0 ? recruiterViewHtml(s.name, track) : ''}</div></li>`).join('')}
         </ul>
+
+        <div class="checkout-stipend">
+          <span class="checkout-icon is-accent">${credIcon('trophy', 18)}</span>
+          <div>
+            <strong>A seat in the stipend of up to $100 a month</strong>
+            <span>8–10 interns are picked on ${escHtml(nextStipendDate())}, on the quality of their approved work.</span>
+            <span class="checkout-refund">${credIcon('shield', 14)}Picked? We refund this fee in full.</span>
+          </div>
+        </div>
+
+        <p class="checkout-why"><strong>Why is there a fee?</strong> The internship stays free. This one-time fee keeps fake and duplicate accounts out of the stipend, so only real interns compete.</p>
+
+        <ol class="checkout-steps" aria-label="What happens when you pay">
+          <li><span>1</span>Pay securely with Razorpay</li>
+          <li><span>2</span>Issued instantly, right here</li>
+          <li><span>3</span>Email with your ID and links</li>
+        </ol>
       </div>
 
       <div class="checkout-footer">
-        <button id="modal-pay-btn" class="cert-btn cert-btn-primary cert-btn-block checkout-cta">Issue my credentials · ${escHtml(price)}</button>
+        <button id="modal-pay-btn" class="cert-btn cert-btn-primary cert-btn-block checkout-cta">Issue my credentials · ${price}</button>
         <p class="checkout-once">One-time · no subscription · yours for life</p>
         ${payMethodsHtml(false)}
       </div>
       <div class="checkout-after">
         ${payTipHtml()}
+        <ul class="checkout-trust">
+          <li>${credIcon('lock', 14)}Payments by Razorpay</li>
+          <li>${credIcon('check', 14)}Verify at skill-me-intern.in/verify</li>
+          <li>${credIcon('shield', 14)}Udyam-registered with the Govt. of India</li>
+        </ul>
         <div class="checkout-discount">
           <button type="button" class="link-btn" id="discount-toggle" aria-expanded="false" aria-controls="discount-code-milestone">Have a discount code?</button>
           <input type="text" id="discount-code-milestone" aria-label="Discount code" class="dash-input dash-input--center" placeholder="Enter your discount code" hidden>
         </div>
-        <div class="secure-note" data-pay-secure></div>
-        <p class="checkout-legal">Issued the moment you pay, so it's <a href="/refunds" target="_blank" rel="noopener">non-refundable</a>.</p>
+        <p class="checkout-legal">Issued the moment you pay, so the fee is <a href="/refunds" target="_blank" rel="noopener">non-refundable</a>, except for stipend winners, who get it back in full.</p>
       </div>`;
 
     const toggle = document.getElementById('discount-toggle');
@@ -1978,22 +2024,23 @@ document.addEventListener('DOMContentLoaded', () => {
     syncPayRegionUI();
   }
 
-  // "See how": what a recruiter will see when they check the ID, with the student's own name.
+  // What a recruiter sees on the public verify page, with the student's own name.
   // A labelled preview inside the dashboard. The public verify page only ever shows real certificates.
   function recruiterViewHtml(name, track) {
     return `
       <div class="recruiter-view" id="recruiter-view" hidden>
-        <p class="recruiter-view-label">Preview: what a recruiter sees when they check your ID</p>
+        <p class="recruiter-view-label">Preview of the public verify page</p>
         <div class="recruiter-view-card">
           <div class="recruiter-view-head">${credIcon('check', 16)}<strong>Certificate verified</strong><span>Valid</span></div>
           <dl>
             <div><dt>Issued to</dt><dd>${escHtml(name || '')}</dd></div>
             <div><dt>Track</dt><dd>${escHtml(track)} Internship</dd></div>
-            <div><dt>Status</dt><dd>Completed · 4 weeks</dd></div>
+            <div><dt>Status</dt><dd>Completed</dd></div>
+            <div><dt>Duration</dt><dd>4 weeks · Remote</dd></div>
             <div><dt>Certificate ID</dt><dd>Assigned when issued</dd></div>
           </dl>
         </div>
-        <p class="recruiter-view-foot">They open the SkillMe verify page, type your ID, and see this. No calls, no emails, for life.</p>
+        <p class="recruiter-view-foot">They type your ID at skill-me-intern.in/verify or scan the QR code. No calls, no emails.</p>
       </div>`;
   }
 
@@ -2003,7 +2050,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const open = panel.hidden;
     panel.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
-    btn.textContent = open ? 'Hide preview' : 'See how';
+    btn.textContent = open ? 'Hide preview' : 'See what a recruiter sees';
   };
 
   window.closePaymentModal = function() {
