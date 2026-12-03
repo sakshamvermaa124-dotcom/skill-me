@@ -353,6 +353,17 @@ function studentCard(s, { selectable = true, alumni = false } = {}) {
     </article>`;
 }
 
+// Top row of a person card: pastel avatar, name (opens the profile when we know the student), a sub line, and
+// something on the right (badge / chip). Used by every list in the console.
+function personTop(name, studentId, sub, right = '') {
+  const id = Number(studentId) || 0;
+  const nameHtml = id
+    ? `<button type="button" class="sc-name" onclick="event.stopPropagation();openStudent(${id})">${esc(name || '—')}</button>`
+    : `<span class="sc-name">${esc(name || '—')}</span>`;
+  return `<div class="sc-top">${avatarHTML(name)}<div class="sc-id">${nameHtml}<div class="sc-sub">${sub || ''}</div></div>${right}</div>`;
+}
+const cardOpen = id => (Number(id) ? ` onclick="openStudent(${Number(id)})"` : ' style="cursor:default"');
+
 function emptyCards(icon, text) {
   return `<div class="sc-empty"><div class="sc-empty-icon">${icon}</div><div>${text}</div></div>`;
 }
@@ -1049,9 +1060,9 @@ function fmtUtcDateTime(ts) {
 }
 
 async function loadNameChanges() {
-  const tbody = document.getElementById('nc-tbody');
+  const tbody = document.getElementById('nc-grid');
   if (!tbody) return;
-  tbody.innerHTML = `<tr><td colspan="5"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>`;
+  tbody.innerHTML = LOADING_CARDS;
   const reqId = ++_nameChangeReq;
   const params = new URLSearchParams({ page: nameChangeState.page, limit: STUDENTS_PAGE_SIZE });
   if (nameChangeState.q) params.set('q', nameChangeState.q);
@@ -1069,7 +1080,7 @@ async function loadNameChanges() {
     renderPager('nc-pagination', nameChangeState, 'goToNameChangePage');
   } catch (e) {
     if (reqId !== _nameChangeReq) return;
-    tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state"><div class="empty-state-text">${esc(e.message)}</div></div></td></tr>`;
+    tbody.innerHTML = emptyCards('⚠️', esc(e.message));
   }
 }
 
@@ -1098,40 +1109,27 @@ function renderNameChangeStats(stats, limit) {
 }
 
 function renderNameChanges(changes, limit) {
-  const tbody = document.getElementById('nc-tbody');
-  if (!tbody) return;
+  const grid = document.getElementById('nc-grid');
+  if (!grid) return;
   if (!changes.length) {
-    tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state"><div class="empty-state-icon">🪪</div><div class="empty-state-text">${nameChangeState.q ? 'No name changes match your search' : 'No student has changed their name yet'}</div></div></td></tr>`;
+    grid.innerHTML = emptyCards('🪪', nameChangeState.q ? 'No name changes match your search' : 'No student has changed their name yet');
     return;
   }
-  tbody.innerHTML = changes.map(c => {
+  grid.innerHTML = changes.map(c => {
     const current = c.current_name || c.new_name || '';
-    const when = fmtUtcDateTime(c.changed_at);
     const last = Number(c.change_number) >= Number(limit);
     return `
-    <tr>
-      <td>
-        <div class="nc-student">
-          <div class="avatar">${esc((current[0] || '?').toUpperCase())}</div>
-          <div class="nc-student-text">
-            <div class="nc-student-name">${esc(current || '—')}</div>
-            <div class="nc-student-meta">${esc(c.email)}${c.domain ? ` · ${esc(c.domain)}` : ''}</div>
-          </div>
-        </div>
-      </td>
-      <td>
-        <div class="nc-diff">
-          <span class="nc-old" title="Before">${esc(c.old_name || '—')}</span>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" role="img" aria-label="changed to"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-          <span class="nc-new" title="After">${esc(c.new_name)}</span>
-        </div>
-      </td>
-      <td><span class="nc-attempt${last ? ' is-last' : ''}">${Number(c.change_number)} of ${Number(limit)}</span></td>
-      <td><div class="nc-when">${when.date}</div><div class="nc-when-time">${when.time}</div></td>
-      <td>${c.paid
-        ? '<span class="badge badge-approved">Paid · name locked</span>'
-        : '<span class="badge nc-badge-open">Not paid yet</span>'}</td>
-    </tr>`;
+    <article class="sc-card"${cardOpen(c.student_id)}>
+      ${personTop(current, c.student_id, `${esc(c.email)}${c.domain ? ` · ${esc(c.domain)}` : ''}`,
+        `<span class="nc-attempt${last ? ' is-last' : ''}">${Number(c.change_number)} of ${Number(limit)}</span>`)}
+      <div class="nc-diff sc-diff">
+        <span class="nc-old" title="Before">${esc(c.old_name || '—')}</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14" role="img" aria-label="changed to"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        <span class="nc-new" title="After">${esc(c.new_name)}</span>
+      </div>
+      <div class="sc-foot"><span class="sc-when" title="${esc(fmtDateTime(c.changed_at))}">Changed ${esc(timeAgo(c.changed_at))}</span>
+        ${c.paid ? '<span class="badge badge-approved">Paid · name locked</span>' : '<span class="badge nc-badge-open">Not paid yet</span>'}</div>
+    </article>`;
   }).join('');
 }
 
@@ -1270,11 +1268,9 @@ const emailDirectoryState = { page: 1, q: '', total: 0, totalPages: 1, limit: ST
 let _emailDirReq = 0;
 
 async function loadEmailDirectory(silent = false) {
-  const tbody = document.getElementById('email-directory-tbody');
-  if (!tbody) return;
-  if (!silent) {
-    tbody.innerHTML = `<tr><td colspan="8"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>`;
-  }
+  const grid = document.getElementById('email-directory-grid');
+  if (!grid) return;
+  if (!silent) grid.innerHTML = LOADING_CARDS;
   const reqId = ++_emailDirReq;
   const params = new URLSearchParams({ page: emailDirectoryState.page, limit: emailDirectoryState.limit });
   if (emailDirectoryState.q) params.set('q', emailDirectoryState.q);
@@ -1291,35 +1287,25 @@ async function loadEmailDirectory(silent = false) {
     renderPager('email-directory-pagination', emailDirectoryState, 'goToEmailDirectoryPage');
   } catch(e) {
     if (reqId !== _emailDirReq) return;
-    tbody.innerHTML = `<tr><td colspan="8"><div class="empty-state"><div class="empty-state-text">${esc(e.message)}</div></div></td></tr>`;
+    grid.innerHTML = emptyCards('⚠️', esc(e.message));
   }
 }
 
 function renderEmailDirectory(students) {
-  const tbody = document.getElementById('email-directory-tbody');
-  if (!tbody) return;
-  if (!students.length) {
-    tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:32px;">No students found.</td></tr>`;
-    return;
-  }
-  tbody.innerHTML = students.map(s => {
-    const bounced = s.emails_bounced > 0
-      ? `<span style="color:var(--danger);font-weight:700;">${s.emails_bounced}</span>`
-      : `<span style="color:var(--text-secondary);">0</span>`;
-    const failed = s.emails_failed > 0
-      ? `<span style="color:var(--warn);font-weight:700;">${s.emails_failed}</span>`
-      : `<span style="color:var(--text-secondary);">0</span>`;
+  const grid = document.getElementById('email-directory-grid');
+  if (!grid) return;
+  if (!students.length) { grid.innerHTML = emptyCards('📭', 'No students found'); return; }
+  grid.innerHTML = students.map(s => {
+    const full = `${s.first_name || ''} ${s.last_name || ''}`.trim();
+    const stat = (label, n, tone) => `<div class="sc-mini ${n ? `is-${tone}` : ''}"><b>${Number(n) || 0}</b><span>${label}</span></div>`;
     return `
-    <tr>
-      <td style="font-weight:500;">${esc(s.first_name)} ${esc(s.last_name)}</td>
-      <td style="font-size:0.82rem;color:var(--text-secondary);">${esc(s.email)}</td>
-      <td>${esc(s.domain || '—')}</td>
-      <td>${statusBadge(s.status)}</td>
-      <td>${s.emails_sent || 0}</td>
-      <td>${failed}</td>
-      <td>${bounced}</td>
-      <td style="font-size:0.8rem;color:var(--text-secondary);">${s.last_email_type ? esc(s.last_email_type) + ' · ' + fmtDate(s.last_email_at) : '—'}</td>
-    </tr>`;
+    <article class="sc-card"${cardOpen(s.id)}>
+      ${personTop(full, s.id, esc(s.email), statusBadge(s.status))}
+      <div class="sc-tags"><span class="sc-tag is-track">${esc(s.domain || '—')}</span></div>
+      <div class="sc-minis">${stat('emails', s.emails_sent, 'ok')}${stat('failed', s.emails_failed, 'warn')}${stat('bounced', s.emails_bounced, 'danger')}</div>
+      <div class="sc-foot"><span class="sc-when">${s.last_email_type ? `Last: ${esc(s.last_email_type)} · ${fmtDate(s.last_email_at)}` : 'No emails yet'}</span>
+        <div class="sc-actions"><button class="pill-btn is-soft" onclick="event.stopPropagation();openStudent(${Number(s.id)})">Journey →</button></div></div>
+    </article>`;
   }).join('');
 }
 
@@ -1622,9 +1608,9 @@ async function bulkRejectSubmissions() {
 
 // ─── URGENT REQUESTS ───
 async function loadUrgentRequests() {
-  const tbody = document.getElementById('urgent-requests-tbody');
-  if (!tbody) return;
-  tbody.innerHTML = `<tr><td colspan="7"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>`;
+  const grid = document.getElementById('urgent-requests-grid');
+  if (!grid) return;
+  grid.innerHTML = LOADING_CARDS;
   const status = document.getElementById('urgent-request-status-filter')?.value || 'pending';
   try {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
@@ -1633,7 +1619,7 @@ async function loadUrgentRequests() {
     renderUrgentRequests(allUrgentRequests);
     updateUrgentRequestsBadge(status === 'pending' ? data.count : allUrgentRequests.length);
   } catch(e) {
-    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="empty-state-text">${e.message}</div></div></td></tr>`;
+    grid.innerHTML = emptyCards('⚠️', esc(e.message));
   }
 }
 
@@ -1648,33 +1634,27 @@ function updateUrgentRequestsBadge(count) {
   }
 }
 
+const URGENT_TYPE = { certificate: '🏅 Certificate', lor: '✉️ Recommendation letter', portfolio: '🗂️ Portfolio', all: '⚡ Everything' };
+
 function renderUrgentRequests(requests) {
-  const tbody = document.getElementById('urgent-requests-tbody');
-  if (!tbody) return;
-  if (!requests.length) {
-    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="empty-state-icon">⚡</div><div class="empty-state-text">No urgent requests found</div></div></td></tr>`;
-    return;
-  }
-  tbody.innerHTML = requests.map(r => `
-    <tr>
-      <td>
-        <div style="font-weight:500;">${esc(r.first_name)} ${esc(r.last_name)}</div>
-        <div style="font-size:0.75rem;color:var(--text-muted);">${esc(r.email)}</div>
-      </td>
-      <td style="color:var(--text-secondary);font-size:0.82rem;">${esc(r.domain)}</td>
-      <td>${esc(r.request_type)}</td>
-      <td style="color:var(--text-secondary);font-size:0.82rem;">${esc(r.note || '—')}</td>
-      <td style="color:var(--text-muted);font-size:0.8rem;">${fmtDate(r.created_at)}</td>
-      <td>${statusBadge(r.status)}</td>
-      <td>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          ${r.status === 'pending' ? `
-            <button class="btn btn-sm btn-tone-ok" onclick="fulfillUrgentRequest(${r.id})">✅ Fulfill</button>
-            <button class="btn btn-sm btn-tone-danger" onclick="rejectUrgentRequest(${r.id})">❌ Reject</button>
-          ` : '—'}
-        </div>
-      </td>
-    </tr>`).join('');
+  const grid = document.getElementById('urgent-requests-grid');
+  if (!grid) return;
+  if (!requests.length) { grid.innerHTML = emptyCards('⚡', 'No urgent requests here'); return; }
+  grid.innerHTML = requests.map(r => {
+    const full = `${r.first_name || ''} ${r.last_name || ''}`.trim();
+    const pending = r.status === 'pending';
+    return `
+    <article class="sc-card${pending ? ' is-late' : ''}"${cardOpen(r.student_id)}>
+      ${personTop(full, r.student_id, esc(r.email), statusBadge(r.status))}
+      <div class="sc-tags"><span class="sc-tag is-track">${esc(r.domain || '—')}</span><span class="sc-tag">${esc(URGENT_TYPE[r.request_type] || r.request_type)}</span></div>
+      ${r.note ? `<div class="sc-quote">“${esc(r.note)}”</div>` : ''}
+      ${r.admin_note ? `<div class="sc-note">Your note: ${esc(r.admin_note)}</div>` : ''}
+      <div class="sc-foot"><span class="sc-when" title="${esc(fmtDateTime(r.created_at))}">Asked ${esc(timeAgo(r.created_at))}</span>
+        <div class="sc-actions">${pending ? `
+          <button class="pill-btn is-ok" onclick="event.stopPropagation();fulfillUrgentRequest(${Number(r.id)})">✓ Fulfill</button>
+          <button class="pill-btn is-danger" onclick="event.stopPropagation();rejectUrgentRequest(${Number(r.id)})">✕ Reject</button>` : ''}</div></div>
+    </article>`;
+  }).join('');
 }
 
 async function fulfillUrgentRequest(id) {
@@ -1711,56 +1691,50 @@ const CR_LABELS = {
 };
 
 async function loadChangeRequests() {
-  const tbody = document.getElementById('change-requests-tbody');
-  if (!tbody) return;
-  tbody.innerHTML = `<tr><td colspan="6"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>`;
+  const grid = document.getElementById('change-requests-grid');
+  if (!grid) return;
+  grid.innerHTML = LOADING_CARDS;
   const status = document.getElementById('change-request-status-filter')?.value ?? 'pending';
   try {
     const data = await api(`/api/admin/change-requests?status=${encodeURIComponent(status)}`);
     renderChangeRequests(data.requests || []);
     setNavBadge('change-requests-badge', data.pending || 0);
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-text">${esc(e.message)}</div></div></td></tr>`;
+    grid.innerHTML = emptyCards('⚠️', esc(e.message));
   }
 }
 
 function renderChangeRequests(rows) {
-  const tbody = document.getElementById('change-requests-tbody');
-  if (!rows.length) {
-    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">✓</div><div class="empty-state-text">All clear. No requests waiting.</div></div></td></tr>`;
-    return;
-  }
-  tbody.innerHTML = rows.map(r => {
+  const grid = document.getElementById('change-requests-grid');
+  if (!rows.length) { grid.innerHTML = emptyCards('🌿', 'All clear. No requests waiting.'); return; }
+  grid.innerHTML = rows.map(r => {
     const label = CR_LABELS[r.type] || r.type;
-    const detail = r.type === 'start_date' && r.new_start_date
-      ? `<div class="cr-sub">${r.start_date ? `${esc(fmtDate(r.start_date))} → ` : ''}${esc(fmtDate(r.new_start_date))}</div>` : '';
-    const progress = `<div class="cr-sub">${r.approved_weeks}/4 approved · ${r.submissions} submitted</div>`;
-    const decision = r.status === 'pending' ? `
-        <div class="cr-decide">
-          <input class="form-input cr-note" id="cr-note-${r.id}" maxlength="500" placeholder="Note (optional)" aria-label="Note to the student">
+    const pending = r.status === 'pending';
+    const dates = r.type === 'start_date' && r.new_start_date
+      ? `<span class="sc-tag">📅 ${r.start_date ? `${esc(fmtDate(r.start_date))} → ` : ''}${esc(fmtDate(r.new_start_date))}</span>` : '';
+    const decision = pending ? `
+        <div class="cr-decide" onclick="event.stopPropagation()">
+          <input class="form-input cr-note" id="cr-note-${Number(r.id)}" maxlength="500" placeholder="Note to the student (optional)" aria-label="Note to the student">
           <div class="cr-actions">
-            <button class="btn btn-sm btn-tone-ok" onclick="decideChangeRequest(${r.id}, 'approve')">Approve</button>
-            <button class="btn btn-sm btn-tone-danger" onclick="decideChangeRequest(${r.id}, 'reject')">Reject</button>
+            <button class="pill-btn is-ok" onclick="decideChangeRequest(${Number(r.id)}, 'approve')">✓ Approve</button>
+            <button class="pill-btn is-danger" onclick="decideChangeRequest(${Number(r.id)}, 'reject')">✕ Reject</button>
           </div>
         </div>`
-      : `${statusBadge(r.status)}<div class="cr-sub">${esc(fmtDate(r.resolved_at))}</div>${r.admin_note ? `<div class="cr-sub">Note: ${esc(r.admin_note)}</div>` : ''}`;
+      : `${r.admin_note ? `<div class="sc-note">Your note: ${esc(r.admin_note)}</div>` : ''}`;
     return `
-      <tr data-cr="${r.id}">
-        <td>
-          <div style="font-weight:500;">${esc(r.name)}</div>
-          <div class="cr-sub">${esc(r.email)}${r.domain ? ` · ${esc(r.domain)}` : ''}</div>
-        </td>
-        <td><div style="font-weight:500;">${esc(label)}</div>${detail}${progress}</td>
-        <td class="cr-reason">${esc(r.reason || '—')}</td>
-        <td class="cr-effect">${esc(r.status === 'approved' && r.outcome ? r.outcome : r.effect)}</td>
-        <td style="color:var(--text-muted);font-size:0.8rem;white-space:nowrap;">${fmtDate(r.created_at)}</td>
-        <td>${decision}</td>
-      </tr>`;
+    <article class="sc-card${pending ? ' is-late' : ''}" data-cr="${Number(r.id)}"${cardOpen(r.student_id)}>
+      ${personTop(r.name, r.student_id, `${esc(r.email)}${r.domain ? ` · ${esc(r.domain)}` : ''}`, statusBadge(r.status))}
+      <div class="sc-tags"><span class="sc-tag is-track">${esc(label)}</span>${dates}<span class="sc-tag">${Number(r.approved_weeks) || 0}/4 approved · ${Number(r.submissions) || 0} sent</span></div>
+      ${r.reason ? `<div class="sc-quote">“${esc(r.reason)}”</div>` : ''}
+      <div class="sc-effect"><b>${pending ? 'If approved' : r.status === 'approved' ? 'What changed' : 'Outcome'}</b><span class="cr-effect">${esc(r.status === 'approved' && r.outcome ? r.outcome : r.effect)}</span></div>
+      ${decision}
+      <div class="sc-foot"><span class="sc-when" title="${esc(fmtDateTime(r.created_at))}">Sent ${esc(timeAgo(r.created_at))}${r.resolved_at ? ` · decided ${esc(fmtDate(r.resolved_at))}` : ''}</span></div>
+    </article>`;
   }).join('');
 }
 
 async function decideChangeRequest(id, action) {
-  const row = document.querySelector(`tr[data-cr="${id}"]`);
+  const row = document.querySelector(`[data-cr="${id}"]`);
   const note = (document.getElementById(`cr-note-${id}`)?.value || '').trim();
   const effect = row?.querySelector('.cr-effect')?.textContent || '';
   const ask = action === 'approve'
@@ -1784,12 +1758,12 @@ let _cachedInactiveStudents = [];
 let _pendingReminderStudentId = null;
 
 async function loadInactiveStudents() {
-  const tbody = document.getElementById('reminder-tbody');
+  const tbody = document.getElementById('reminder-grid');
   const statsEl = document.getElementById('reminder-stats');
   const sendBtn = document.getElementById('send-reminders-btn');
   if (!tbody) return;
 
-  tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:30px;"><div class="spinner" style="margin:0 auto;"></div> Loading inactive students...</td></tr>';
+  tbody.innerHTML = LOADING_CARDS;
   if (statsEl) statsEl.innerHTML = '';
   if (sendBtn) sendBtn.disabled = true;
 
@@ -1807,27 +1781,25 @@ async function loadInactiveStudents() {
     }
 
     if (count === 0) {
-      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:30px;">✨ All students are on track — no reminders needed right now.</td></tr>';
+      tbody.innerHTML = emptyCards('✨', 'Everyone is on track. No reminders needed right now.');
       return;
     }
 
     tbody.innerHTML = _cachedInactiveStudents.map(s => {
-      const lastAct = s.last_activity ? new Date(s.last_activity).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
-      return `<tr>
-        <td style="font-weight:600;">${esc(s.first_name)} ${esc(s.last_name)}</td>
-        <td style="font-size:0.82rem;color:var(--text-secondary);">${esc(s.email)}</td>
-        <td>${esc(s.domain || '—')}</td>
-        <td><span style="background:var(--warn-wash);color:var(--warn);padding:3px 10px;border-radius:6px;font-size:0.78rem;font-weight:700;">Week ${s.week_due}</span></td>
-        <td style="color:var(--danger);font-weight:600;">${s.days_inactive} days</td>
-        <td>${s.completed_tasks}/4</td>
-        <td style="font-size:0.82rem;color:var(--text-secondary);">${lastAct}</td>
-        <td><button class="btn" style="padding:4px 8px;font-size:0.75rem;background:var(--warn-wash);color:var(--warn);border:1px solid var(--warn-line);" onclick="confirmSendReminders(${s.student_id})">Send</button></td>
-      </tr>`;
+      const full = `${s.first_name || ''} ${s.last_name || ''}`.trim();
+      const days = Number(s.days_inactive) || 0;
+      return `
+      <article class="sc-card${days >= 7 ? ' is-late' : ''}"${cardOpen(s.student_id)}>
+        ${personTop(full, s.student_id, esc(s.email), `<span class="sc-week">Week ${Number(s.week_due) || '—'}</span>`)}
+        <div class="sc-tags"><span class="sc-tag is-track">${esc(s.domain || '—')}</span><span class="sc-tag">✅ ${Number(s.completed_tasks) || 0}/4 done</span></div>
+        <div class="sc-foot"><span class="sc-when is-late">Quiet for ${days} day${days === 1 ? '' : 's'}${s.last_activity ? ` · last seen ${esc(fmtDate(s.last_activity))}` : ''}</span>
+          <div class="sc-actions"><button class="pill-btn is-accent" onclick="event.stopPropagation();confirmSendReminders(${Number(s.student_id)})">🔔 Remind</button></div></div>
+      </article>`;
     }).join('');
 
     if (sendBtn) sendBtn.disabled = false;
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--danger);padding:30px;">Failed to load: ${err.message}</td></tr>`;
+    tbody.innerHTML = emptyCards('⚠️', `Failed to load: ${esc(err.message)}`);
   }
 }
 

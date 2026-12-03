@@ -217,21 +217,27 @@
     const n = rc.selected.size;
     box.innerHTML = `
       <div id="rc-bulk">${n ? bulkBar() : ''}</div>
-      <div class="panel"><div class="table-wrap"><table>
-        <thead><tr><th style="width:34px"><input type="checkbox" aria-label="Select all on this page" ${allPage ? 'checked' : ''} onchange="rcSelPage(this.checked)"></th>
-          <th>Student</th><th>Track</th><th>Stage</th><th>Weeks</th><th>Last activity</th><th>Last reminder</th><th>Window</th><th></th></tr></thead>
-        <tbody>${d.students.map(s => `<tr class="rc-row-click" onclick="rcView(${s.id})">
-          <td onclick="event.stopPropagation()"><input type="checkbox" aria-label="Select ${esc(s.name)}" ${rc.selected.has(s.id) ? 'checked' : ''} onchange="rcSel(${s.id}, this.checked)"></td>
-          <td><div class="rc-who">${esc(s.name)}${s.is_test ? ' <span class="badge badge-pending">test</span>' : ''}<small>${esc(s.email)}</small></div></td>
-          <td>${esc(s.domain_label)}</td><td>${stageBadge(s)}</td>
-          <td>${dots(s.weeks_approved, s.current_milestone)}</td>
-          <td>${s.last_activity_at ? rel(s.last_activity_at) : 'Never'}${s.inactive ? ' <span class="rc-ico">idle</span>' : ''}</td>
-          <td>${remCell(s.last_reminder)}</td>
-          <td>${s.eligibility === 'ended' ? '<span class="badge badge-dropped" title="Automated reminders are paused for this cohort">Ended</span>' : '<span class="badge badge-ok">Open</span>'}${s.holdout ? ' <span class="rc-ico" title="In the control group: no automated reminders">control</span>' : ''}</td>
-          <td onclick="event.stopPropagation()" style="white-space:nowrap">
-            <button class="btn btn-secondary btn-sm" ${s.recommended ? '' : 'disabled title="Nothing to send right now"'} onclick="rcSend([${s.id}])">Remind</button></td>
-        </tr>`).join('')}</tbody></table></div></div>
-      <div class="list-pagination" id="rc-pager"></div>`;
+      <div class="sc-bar"><label class="sc-selectall"><input type="checkbox" aria-label="Select all on this page" ${allPage ? 'checked' : ''} onchange="rcSelPage(this.checked)"> Select page</label></div>
+      <div class="sc-grid">${d.students.map(s => `
+        <article class="sc-card${rc.selected.has(s.id) ? ' is-selected' : ''}${s.inactive ? ' is-late' : ''}" onclick="rcView(${s.id})">
+          <div class="sc-top">
+            <label class="sc-check" onclick="event.stopPropagation()" title="Select"><input type="checkbox" aria-label="Select ${esc(s.name)}" ${rc.selected.has(s.id) ? 'checked' : ''} onchange="rcSel(${s.id}, this.checked);this.closest('.sc-card').classList.toggle('is-selected', this.checked)"></label>
+            ${window.avatarHTML ? avatarHTML(s.name) : ''}
+            <div class="sc-id"><button type="button" class="sc-name" onclick="event.stopPropagation();openStudent(${s.id})">${esc(s.name)}</button>
+              <div class="sc-sub">${esc(s.email)}</div></div>
+            ${stageBadge(s)}
+          </div>
+          <div class="sc-tags"><span class="sc-tag is-track">${esc(s.domain_label)}</span>${s.is_test ? '<span class="sc-tag">🧪 test</span>' : ''}
+            ${s.eligibility === 'ended' ? '<span class="sc-tag" title="Automated reminders are paused for this cohort">⏸ Window ended</span>' : ''}
+            ${s.holdout ? '<span class="sc-tag" title="In the control group: no automated reminders">🧪 control</span>' : ''}</div>
+          <div class="sc-progress">${dots(s.weeks_approved, s.current_milestone)}<span>${(s.weeks_approved || []).length}/4 weeks</span></div>
+          <div class="sc-note">Last reminder: ${remCell(s.last_reminder)}</div>
+          <div class="sc-foot"><span class="sc-when${s.inactive ? ' is-late' : ''}">${s.last_activity_at ? `Active ${rel(s.last_activity_at)}` : 'Never active'}${s.inactive ? ' · idle' : ''}</span>
+            <div class="sc-actions" onclick="event.stopPropagation()">
+              <button class="pill-btn is-accent" ${s.recommended ? '' : 'disabled title="Nothing to send right now"'} onclick="rcSend([${s.id}])">🔔 Remind</button>
+              <button class="pill-btn is-soft" onclick="openStudent(${s.id})">Journey →</button></div></div>
+        </article>`).join('')}</div>
+      <div class="list-pagination sc-pager" id="rc-pager"></div>`;
     pager();
   }
   function bulkBar() {

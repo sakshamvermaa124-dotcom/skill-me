@@ -1201,3 +1201,34 @@ body.sheet-locked { overflow: hidden; }
   #page-overview .act-num { width: 46px; min-width: 46px; height: 46px; }
 }
 @media (prefers-reduced-motion: reduce) { .ov-hello, .ov-hello-art span { animation: none; } }
+
+/* ── Rich cards on every list (requests, name changes, emails, reminders, recovery) ── */
+.panel-body:has(> .sc-grid), .panel-body:has(.sc-grid) { max-height: none; }
+.panel-body .sc-grid { margin-bottom: 4px; }
+.sc-quote {
+  padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line);
+  font-size: 0.82rem; font-style: italic; color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap;
+}
+.sc-note { font-size: 0.78rem; color: var(--text-2); overflow-wrap: anywhere; }
+.sc-effect {
+  display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 14px;
+  background: var(--info-wash); border: 1px solid var(--info-line); font-size: 0.8rem; color: var(--text-2);
+}
+.sc-effect b { font-size: 0.68rem; font-family: var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--info); }
+.sc-card .cr-decide { min-width: 0; gap: 8px; cursor: default; }
+.sc-card .cr-note { height: 38px; border-radius: 14px; font-size: 0.84rem; }
+.sc-card .cr-actions { gap: 8px; }
+.sc-card .cr-actions .pill-btn { flex: 1; }
+.sc-minis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.sc-mini { padding: 8px 6px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); text-align: center; }
+.sc-mini b { display: block; font-family: var(--font-mono); font-size: 1.05rem; color: var(--text); }
+.sc-mini span { font-size: 0.68rem; color: var(--text-3); }
+.sc-mini.is-ok { background: var(--ok-wash); border-color: var(--ok-line); } .sc-mini.is-ok b { color: var(--ok); }
+.sc-mini.is-warn { background: var(--warn-wash); border-color: var(--warn-line); } .sc-mini.is-warn b { color: var(--warn); }
+.sc-mini.is-danger { background: var(--danger-wash); border-color: var(--danger-line); } .sc-mini.is-danger b { color: var(--danger); }
+.sc-type { flex-shrink: 0; padding: 4px 11px; border-radius: var(--r-full); font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+.sc-subject { font-size: 0.84rem; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.sc-engage { margin-left: auto; }
+.sc-diff { padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.sc-card .rc-dots .rc-dot { width: 12px; height: 12px; }
+#page-recovery .sc-bar { margin-top: 4px; }

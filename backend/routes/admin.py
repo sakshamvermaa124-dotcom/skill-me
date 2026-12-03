@@ -1098,13 +1098,14 @@ async def get_email_directory(
     rows = await db.fetch_all(
         f"""SELECT
               s.id, s.first_name, s.last_name, s.email, s.domain, s.status,
-              (SELECT COUNT(*) FROM email_logs el WHERE el.student_id = s.id) AS emails_sent,
-              (SELECT COUNT(*) FROM email_logs el WHERE el.student_id = s.id AND el.status = 'failed') AS emails_failed,
-              (SELECT COUNT(*) FROM email_logs el WHERE el.student_id = s.id AND el.bounced_at IS NOT NULL) AS emails_bounced,
-              (SELECT el2.email_type FROM email_logs el2 WHERE el2.student_id = s.id
-                 ORDER BY el2.sent_at DESC LIMIT 1) AS last_email_type,
-              (SELECT el3.sent_at FROM email_logs el3 WHERE el3.student_id = s.id
-                 ORDER BY el3.sent_at DESC LIMIT 1) AS last_email_at
+              -- Most lifecycle emails are logged without a student_id, so match those by address.
+              (SELECT COUNT(*) FROM email_logs el WHERE (el.student_id = s.id OR (el.student_id IS NULL AND lower(el.recipient_email) = lower(s.email)))) AS emails_sent,
+              (SELECT COUNT(*) FROM email_logs el WHERE (el.student_id = s.id OR (el.student_id IS NULL AND lower(el.recipient_email) = lower(s.email))) AND el.status = 'failed') AS emails_failed,
+              (SELECT COUNT(*) FROM email_logs el WHERE (el.student_id = s.id OR (el.student_id IS NULL AND lower(el.recipient_email) = lower(s.email))) AND el.bounced_at IS NOT NULL) AS emails_bounced,
+              (SELECT el.email_type FROM email_logs el WHERE (el.student_id = s.id OR (el.student_id IS NULL AND lower(el.recipient_email) = lower(s.email)))
+                 ORDER BY el.sent_at DESC LIMIT 1) AS last_email_type,
+              (SELECT el.sent_at FROM email_logs el WHERE (el.student_id = s.id OR (el.student_id IS NULL AND lower(el.recipient_email) = lower(s.email)))
+                 ORDER BY el.sent_at DESC LIMIT 1) AS last_email_at
             FROM students s
             {where}
             ORDER BY s.created_at DESC, s.id DESC

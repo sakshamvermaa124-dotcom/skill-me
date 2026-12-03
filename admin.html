@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="theme.css?v=6b34a17087">
-  <link rel="stylesheet" href="admin.css?v=0a37f02156">
+  <link rel="stylesheet" href="admin.css?v=2f87356053">
   <script src="theme.js?v=515b2d143f" defer></script>
 </head>
 <body>
@@ -451,25 +451,7 @@
           <div class="filter-row" style="margin-bottom:14px;">
             <input type="text" class="search-input" id="email-directory-search" aria-label="Search email directory" placeholder="Search by name, email or domain..." oninput="debounceEmailDirectory()" />
           </div>
-          <div class="table-wrap">
-            <table class="students-table" id="email-directory-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Domain</th>
-                  <th>Status</th>
-                  <th style="width:110px;">Sent</th>
-                  <th style="width:110px;">Failed</th>
-                  <th style="width:110px;">Bounced</th>
-                  <th>Last Email</th>
-                </tr>
-              </thead>
-              <tbody id="email-directory-tbody">
-                <tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:32px;">Click Refresh to load the directory</td></tr>
-              </tbody>
-            </table>
-          </div>
+          <div class="sc-grid" id="email-directory-grid"></div>
           <div id="email-directory-pagination" style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:0.82rem;color:var(--text-secondary);"></div>
         </div>
       </div>
@@ -508,24 +490,7 @@
             </select>
           </div>
           <div id="email-log-stats" style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;"></div>
-          <div class="table-wrap">
-            <table class="students-table" id="email-log-table">
-              <thead>
-                <tr>
-                  <th style="width:130px;">Time</th>
-                  <th style="width:140px;">Type</th>
-                  <th style="min-width:200px;">Recipient</th>
-                  <th>Subject</th>
-                  <th style="width:140px;">Student</th>
-                  <th style="width:80px;">Status</th>
-                  <th style="width:170px;">Engagement</th>
-                </tr>
-              </thead>
-              <tbody id="email-log-tbody">
-                <tr><td colspan="7" style="text-align:center;color:var(--text-secondary);padding:32px;">Click Refresh to load logs</td></tr>
-              </tbody>
-            </table>
-          </div>
+          <div class="sc-grid" id="email-log-grid"></div>
           <div id="email-log-pagination" style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:0.82rem;color:var(--text-secondary);"></div>
         </div>
       </div>
@@ -578,26 +543,7 @@
         </button>
       </div>
 
-      <div class="panel">
-        <div class="table-wrap">
-          <table id="urgent-requests-table">
-            <thead>
-              <tr>
-                <th>Student</th>
-                <th>Domain</th>
-                <th>Type</th>
-                <th>Note</th>
-                <th>Requested At</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="urgent-requests-tbody">
-              <tr><td colspan="7"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <div class="sc-grid" id="urgent-requests-grid"></div>
     </section>
 
     <!-- ─── STUDENT REQUESTS PAGE (later start, withdraw, AWS -> DevOps) ─── -->
@@ -616,25 +562,7 @@
         </button>
       </div>
 
-      <div class="panel">
-        <div class="table-wrap">
-          <table id="change-requests-table">
-            <thead>
-              <tr>
-                <th>Student</th>
-                <th>Request</th>
-                <th>Reason</th>
-                <th>If approved</th>
-                <th>Sent</th>
-                <th>Decision</th>
-              </tr>
-            </thead>
-            <tbody id="change-requests-tbody">
-              <tr><td colspan="6"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <div class="sc-grid" id="change-requests-grid"></div>
     </section>
 
     <!-- ─── ANNOUNCEMENTS PAGE ─── -->
@@ -649,25 +577,8 @@
           </svg>
         </button>
       </div>
-      <div class="panel">
-        <div class="table-wrap">
-          <table id="nc-table">
-            <thead>
-              <tr>
-                <th>Student</th>
-                <th>Change</th>
-                <th>Attempt</th>
-                <th>Changed</th>
-                <th>Certificate</th>
-              </tr>
-            </thead>
-            <tbody id="nc-tbody">
-              <tr><td colspan="5"><div class="loading-overlay"><div class="spinner"></div></div></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div id="nc-pagination" class="list-pagination"></div>
-      </div>
+      <div class="sc-grid" id="nc-grid"></div>
+      <div id="nc-pagination" class="list-pagination sc-pager"></div>
     </section>
 
   <section class="page" id="page-reminders">
@@ -691,25 +602,7 @@
           <div id="reminder-stats" style="display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;"></div>
 
           <!-- Inactive students table -->
-          <div class="table-wrap">
-            <table class="students-table" id="reminder-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Domain</th>
-                  <th>Week Due</th>
-                  <th>Days Inactive</th>
-                  <th>Tasks Done</th>
-                  <th>Last Activity</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody id="reminder-tbody">
-                <tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:30px;">Click "Refresh" to load inactive students</td></tr>
-              </tbody>
-            </table>
-          </div>
+          <div class="sc-grid" id="reminder-grid"></div>
 
           <!-- Scheduler info -->
           <div class="note" style="margin-top:20px;">
@@ -792,9 +685,9 @@
 </div>
 
 <script src="config.js?v=a6d0001538" defer></script>
-<script src="admin.js?v=743965310f" defer></script>
-<script src="admin-email.js?v=43c0a85d46" defer></script>
-<script src="admin-recovery.js?v=f85f90e16f" defer></script>
+<script src="admin.js?v=56df9814a8" defer></script>
+<script src="admin-email.js?v=e44d8a1f69" defer></script>
+<script src="admin-recovery.js?v=8be44ae151" defer></script>
 <script src="admin-geo.js?v=ad65a779fe" defer></script>
 <script src="admin-analytics.js?v=1095ecbe4e" defer></script>
 <script src="admin-website.js?v=04cc510f6a" defer></script>

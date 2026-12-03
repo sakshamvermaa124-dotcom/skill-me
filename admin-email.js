@@ -38,12 +38,12 @@ async function loadEmailLogs(offset = 0) {
   const type      = document.getElementById('email-log-type-filter')?.value || '';
   const recipient = document.getElementById('email-log-recipient-filter')?.value || '';
   const status    = document.getElementById('email-log-status-filter')?.value || '';
-  const tbody     = document.getElementById('email-log-tbody');
+  const tbody     = document.getElementById('email-log-grid');
   const statsEl   = document.getElementById('email-log-stats');
   const pageEl    = document.getElementById('email-log-pagination');
   if (!tbody) return;
 
-  tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-secondary);">Loading...</td></tr>';
+  tbody.innerHTML = LOADING_CARDS;
 
   const params = new URLSearchParams({ limit: _emailLogLimit, offset });
   if (type)      params.set('email_type', type);
@@ -72,7 +72,7 @@ async function loadEmailLogs(offset = 0) {
 
     // ── Table rows ────────────────────────────────────────────────────
     if (logs.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:32px;color:var(--text-secondary);">No email logs found</td></tr>';
+      tbody.innerHTML = emptyCards('📭', 'No emails match these filters');
     } else {
       tbody.innerHTML = logs.map(log => {
         const t = EMAIL_TYPE_LABELS[log.email_type] || { label: log.email_type, color: 'var(--text-3)', bg: 'var(--neutral-wash)' };
@@ -84,24 +84,17 @@ async function loadEmailLogs(offset = 0) {
               // Durable outbox: waiting to send, or waiting to retry after an error / quota reset
               ? `<span title="${esc(log.error_message ? `Will retry automatically. Last error: ${log.error_message}` : 'Waiting to be sent')}" style="padding:2px 8px;border-radius:10px;background:var(--warn-wash);color:var(--warn);font-size:0.72rem;font-weight:600;">⏳ ${log.error_message ? 'Retrying' : 'Queued'}</span>`
               : `<span style="padding:2px 8px;border-radius:10px;background:var(--neutral-wash);color:var(--text-3);font-size:0.72rem;font-weight:600;">⏳ ${esc(log.status || 'pending')}</span>`;
-        const d = new Date(log.sent_at && !log.sent_at.endsWith('Z') ? log.sent_at.replace(' ', 'T') + 'Z' : log.sent_at);
-        const timeStr = isNaN(d) ? log.sent_at : `${d.toLocaleDateString('en-IN')} ${d.toLocaleTimeString('en-IN', {hour:'2-digit',minute:'2-digit'})}`;
-        const subject = log.subject?.length > 50 ? log.subject.slice(0, 50) + '…' : (log.subject || '—');
+        const subject = log.subject || '—';
         const encodedBody = encodeURIComponent(log.body || 'No body content available.').replace(/'/g, "%27");
-
-        return `<tr style="cursor:pointer; transition:background-color 0.2s;" onmouseover="this.style.backgroundColor='var(--violet-wash)'" onmouseout="this.style.backgroundColor='transparent'" onclick="openEmailBodyModal('${encodedBody}')" title="Click anywhere to view full email body">
-          <td style="font-size:0.78rem;color:var(--text-secondary);white-space:nowrap;">${timeStr}</td>
-          <td><span style="padding:3px 10px;border-radius:10px;background:${t.bg};color:${t.color};font-size:0.72rem;font-weight:600;white-space:nowrap;">${t.label}</span></td>
-          <td style="font-size:0.82rem;word-break:break-all;">${log.recipient_email || '—'}</td>
-          <td style="font-size:0.78rem;">
-            <div style="font-size:0.75rem;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-primary);font-weight:500;">
-              📄 ${subject}
-            </div>
-          </td>
-          <td style="font-size:0.82rem;">${log.student_name || '—'}</td>
-          <td>${statusBadge}</td>
-          <td>${emailEngagementBadges(log)}</td>
-        </tr>`;
+        const who = log.student_name || log.recipient_name || log.recipient_email || '—';
+        return `
+        <article class="sc-card is-mail" onclick="openEmailBodyModal('${encodedBody}')" title="Open the email">
+          ${personTop(who, log.student_id, esc(log.recipient_email || ''), `<span class="sc-type" style="background:${t.bg};color:${t.color};">${esc(t.label)}</span>`)}
+          <div class="sc-subject">📄 ${esc(subject)}</div>
+          <div class="sc-tags">${statusBadge}</div>
+          <div class="sc-foot"><span class="sc-when" title="${esc(fmtDateTime(log.sent_at))}">${esc(fmtDateTime(log.sent_at))}</span>
+            <div class="sc-engage">${emailEngagementBadges(log)}</div></div>
+        </article>`;
       }).join('');
     }
 
@@ -119,7 +112,7 @@ async function loadEmailLogs(offset = 0) {
         </div>`;
     }
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--danger);">Error loading logs: ${err.message}</td></tr>`;
+    tbody.innerHTML = emptyCards('⚠️', `Error loading logs: ${esc(err.message)}`);
   }
 }
 
@@ -169,7 +162,7 @@ function emailEngagementBadges(log) {
   if (log.unsubscribed_at) chips.push(`<span style="color:var(--text-3);">🔕 Unsubscribed</span>`);
   if (!chips.length && log.delivered_at) chips.push(`<span style="color:var(--text-3);">📬 Delivered</span>`);
   if (!chips.length) return '<span style="color:var(--text-muted);font-size:0.72rem;">—</span>';
-  return `<div style="display:flex;flex-direction:column;gap:2px;font-size:0.72rem;font-weight:600;">${chips.join('')}</div>`;
+  return `<div style="display:flex;flex-wrap:wrap;gap:4px 10px;font-size:0.72rem;font-weight:600;">${chips.join('')}</div>`;
 }
 
 // All-time aggregate deliverability/engagement stats (independent of the current page/filters)

@@ -149,6 +149,21 @@ class TestProfileEmailMatching:
 
 
 @pytest.mark.admin
+class TestEmailDirectoryCounts:
+    async def test_directory_counts_unlinked_emails_by_address(self, client, admin_headers):
+        sid = await seed_student(test_db, email="dir@example.com")
+        await test_db.insert(
+            "INSERT INTO email_logs (recipient_email, email_type, subject, student_id, status, sent_at) "
+            "VALUES ('DIR@example.com', 'application_confirmation', 'x', NULL, 'sent', '2026-11-01 10:00:00')")
+        await test_db.insert(
+            "INSERT INTO email_logs (recipient_email, email_type, subject, student_id, status, sent_at) "
+            "VALUES ('dir@example.com', 'otp_login', 'x', ?, 'failed', '2026-11-02 10:00:00')", (sid,))
+        row = (await client.get("/api/admin/email/directory", headers=admin_headers)).json()["students"][0]
+        assert row["emails_sent"] == 2 and row["emails_failed"] == 1
+        assert row["last_email_type"] == "otp_login"
+
+
+@pytest.mark.admin
 class TestListProgressFields:
     async def test_weeks_approved_and_pending_on_list(self, client, admin_headers):
         sid = await seed_student(test_db, email="dots@example.com", status="enrolled")
