@@ -12,6 +12,7 @@ Published at /guides/<slug>.
 GUIDES = [
     dict(
         slug='how-to-get-an-aws-internship',
+        jump="See SkillMe's remote AWS internship",  # link to the track page, right under the short answer
         track='cloud-aws',  # the internship page this guide supports and links to
         published='2026-11-28',
         updated='2026-11-28',
@@ -163,6 +164,7 @@ GUIDES = [
     ),
     dict(
         slug='how-to-get-a-data-science-internship',
+        jump="See SkillMe's remote data science internship",  # link to the track page, right under the short answer
         track='data-science',
         published='2026-11-28',
         updated='2026-11-28',
@@ -297,6 +299,7 @@ GUIDES = [
     ),
     dict(
         slug='how-to-get-a-devops-internship',
+        jump="See SkillMe's remote DevOps internship",  # link to the track page, right under the short answer
         track='devops',
         published='2026-11-28',
         updated='2026-11-28',
@@ -423,6 +426,7 @@ GUIDES = [
     ),
     dict(
         slug='what-is-an-sde-internship',
+        jump="See SkillMe's remote SDE internship",  # link to the track page, right under the short answer
         track='software-engineering',
         published='2026-11-28',
         updated='2026-11-28',
@@ -558,6 +562,7 @@ GUIDES = [
     ),
     dict(
         slug='how-to-get-a-qa-internship',
+        jump="See SkillMe's remote QA internship",  # link to the track page, right under the short answer
         track='software-testing-qa',
         published='2026-11-28',
         updated='2026-11-28',

@@ -1183,6 +1183,7 @@ def render_guide(g, track):
         <span class="eyebrow">Students' guide · Updated <time datetime="{g['updated']}">{nice_date(g['updated'])}</time></span>
         <h1 class="h1 ip-title ig-title">{esc(g['h1'])}</h1>
         <div class="ig-answer"><strong>Short answer.</strong> {esc(g['answer'])}</div>
+        <p class="ip-guide"><span class="eyebrow">Want to start now?</span> <a href="/internships/{track['slug']}">{esc(g['jump'])} &rarr;</a></p>
         <nav class="ig-toc" aria-label="In this guide"><h2 class="ig-toc-title">In this guide</h2><ol>{toc}</ol></nav>
       </div>
     </section>
