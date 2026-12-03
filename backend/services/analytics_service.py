@@ -286,7 +286,8 @@ def build_students(raw: dict, now: datetime | None = None) -> list[dict]:
         iso = normalize_iso(s.get("country"))
         s["country_key"] = iso or "unknown"
         s["country_label"] = country_name(iso) if iso else "Unknown"
-        s["self_reported"] = (s["referral_source"] or "").strip() or "Not answered"
+        # The form stores "Choice: free text"; group by the choice so the free text doesn't split the counts.
+        s["self_reported"] = (s["referral_source"] or "").split(":", 1)[0].strip() or "Not answered"
         out.append(s)
     return out
 

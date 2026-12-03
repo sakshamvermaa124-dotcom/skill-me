@@ -616,16 +616,33 @@
                     <label class="label" for="referral">How did you hear about us? <span class="req" aria-hidden="true">*</span></label>
                     <select class="select form-select" id="referral" name="referral" required aria-describedby="referral-error">
                       <option value="" disabled selected>Select one</option>
-                      <option value="LinkedIn">LinkedIn</option>
-                      <option value="Instagram">Instagram</option>
-                      <option value="WhatsApp">WhatsApp</option>
-                      <option value="YouTube">YouTube</option>
-                      <option value="Friend/Referral">Friend / Referral</option>
-                      <option value="College Group">College WhatsApp Group</option>
-                      <option value="Google Search">Google Search</option>
+                      <optgroup label="Search &amp; social">
+                        <option value="Google Search">Google Search</option>
+                        <option value="ChatGPT/AI">ChatGPT / AI assistant</option>
+                        <option value="LinkedIn">LinkedIn</option>
+                        <option value="Instagram">Instagram</option>
+                        <option value="YouTube">YouTube</option>
+                      </optgroup>
+                      <optgroup label="Job &amp; internship sites">
+                        <option value="Unstop">Unstop</option>
+                        <option value="Internshala">Internshala</option>
+                        <option value="Indeed">Indeed</option>
+                        <option value="Naukri">Naukri</option>
+                      </optgroup>
+                      <optgroup label="People">
+                        <option value="Friend/Referral">Friend / Referral</option>
+                        <option value="College Group">College WhatsApp Group</option>
+                        <option value="WhatsApp">WhatsApp</option>
+                      </optgroup>
                       <option value="Other">Other</option>
                     </select>
                     <div class="form-error" id="referral-error">Please tell us how you found SkillMe</div>
+                  </div>
+
+                  <div class="field form-group">
+                    <label class="label" for="referralDetail">Tell us a bit more <span class="opt" id="referralDetail-optional">(optional)</span></label>
+                    <input type="text" class="input form-input" id="referralDetail" name="referralDetail" maxlength="70" placeholder="e.g. which post, page or person sent you here" aria-describedby="referralDetail-error">
+                    <div class="form-error" id="referralDetail-error">Please tell us where you found SkillMe</div>
                   </div>
                 </div>
 
@@ -961,7 +978,7 @@
       } else if (step === 2) {
         valid = validateField('college', silent) & validateSelect('year', silent);
       } else if (step === 3) {
-        valid = validateMotivation('motivation', silent) & validateSelect('referral', silent);
+        valid = validateMotivation('motivation', silent) & validateSelect('referral', silent) & validateReferralDetail(silent);
       }
 
       return valid;
@@ -1033,6 +1050,23 @@
       return true;
     }
 
+    // The detail box is optional, except when "Other" is picked: then it is the only answer we get.
+    function validateReferralDetail(silent = false) {
+      const input = document.getElementById('referralDetail');
+      const error = document.getElementById('referralDetail-error');
+      const ok = document.getElementById('referral').value !== 'Other' || input.value.trim().length > 0;
+      if (!silent) setInvalid(input, error, !ok);
+      return ok;
+    }
+
+    // Combined into one value so the admin sees it under "Said they heard via"; analytics groups by the part before ": ".
+    function referralAnswer() {
+      const choice = document.getElementById('referral').value;
+      const detail = document.getElementById('referralDetail').value.trim().replace(/\s+/g, ' ').slice(0, 70);
+      if (!choice) return null;
+      return detail ? `${choice}: ${detail}` : choice;
+    }
+
     function validatePhone(id, silent = false) {
       const input = document.getElementById(id);
       const error = document.getElementById(`${id}-error`);
@@ -1079,6 +1113,23 @@
       if (el.tagName === 'SELECT') el.addEventListener('change', clear);
     });
 
+    // "Other" makes the detail box required; every other choice leaves it optional.
+    (function () {
+      const sel = document.getElementById('referral');
+      const input = document.getElementById('referralDetail');
+      const opt = document.getElementById('referralDetail-optional');
+      if (!sel || !input) return;
+      const sync = () => {
+        const other = sel.value === 'Other';
+        input.required = other;
+        if (opt) opt.hidden = other;
+        input.placeholder = other ? 'Where did you find us?' : 'e.g. which post, page or person sent you here';
+      };
+      sel.addEventListener('change', sync);
+      window.addEventListener('pageshow', sync);
+      sync();
+    })();
+
     // Motivation character counter (the textarea is capped at the server's 1000-char limit)
     (function () {
       const ta = document.getElementById('motivation');
@@ -1096,7 +1147,7 @@
 
     // ── Draft autosave: a refresh, Back, or the LinkedIn tab never loses typed answers ──
     const DRAFT_KEY = 'skillme_apply_draft';
-    const DRAFT_FIELDS = ['firstName', 'lastName', 'email', 'country', 'phone', 'college', 'year', 'linkedin', 'motivation', 'referral'];
+    const DRAFT_FIELDS = ['firstName', 'lastName', 'email', 'country', 'phone', 'college', 'year', 'linkedin', 'motivation', 'referral', 'referralDetail'];
     (function restoreDraft() {
       let draft = null;
       try { draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null'); } catch (e) { /* ignore */ }
@@ -1106,6 +1157,7 @@
           if (el && typeof draft[id] === 'string' && draft[id]) el.value = draft[id];
         });
         document.getElementById('motivation').dispatchEvent(new Event('input'));
+        document.getElementById('referral').dispatchEvent(new Event('change'));
       }
       if (followedLinkedin) trackLinkedinClick();
       const save = () => {
@@ -1217,7 +1269,7 @@
         year_of_study: document.getElementById('year').value,
         domain: document.getElementById('hidden-domain').value,
         motivation: document.getElementById('motivation').value.trim(),
-        referral_source: document.getElementById('referral').value || null,
+        referral_source: referralAnswer(),
         // Tracked acquisition (UTM, referrer, landing page, first/last touch); kept separate from the self-reported answer above
         attribution: window.SkillMeAttribution ? window.SkillMeAttribution.payload() : undefined,
       };
