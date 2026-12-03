@@ -45,6 +45,12 @@ NEXT_STEP = {
 }
 
 
+# Most lifecycle emails (application, shortlist, offer, task approved, certificate) are logged
+# WITHOUT a student_id, so match those by address too. Rows tied to the same person's other
+# track keep their own student_id and stay out. Both halves use an index (MULTI-INDEX OR).
+EMAIL_MATCH = "student_id = ? OR (student_id IS NULL AND lower(recipient_email) = lower(?))"
+
+
 def _iso(v) -> str | None:
     t = v if isinstance(v, datetime) else an.parse_ts(v)
     return t.strftime("%Y-%m-%dT%H:%M:%SZ") if t else None
@@ -205,7 +211,7 @@ async def student_profile(db, student_id: int, now: datetime | None = None) -> d
             WHERE e.student_id = ? ORDER BY e.id""", (student_id,)),
         ("SELECT cert_id, batch_id, issued_at, COALESCE(issued_via, 'legacy') AS issued_via FROM certificates "
          "WHERE student_id = ? ORDER BY id", (student_id,)),
-        ("""SELECT COUNT(*) AS total,
+        (f"""SELECT COUNT(*) AS total,
                    SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) AS sent,
                    SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
                    SUM(CASE WHEN status IN ('queued', 'pending') THEN 1 ELSE 0 END) AS queued,
@@ -215,10 +221,10 @@ async def student_profile(db, student_id: int, now: datetime | None = None) -> d
                    SUM(CASE WHEN bounced_at IS NOT NULL THEN 1 ELSE 0 END) AS bounced,
                    SUM(CASE WHEN bounce_type = 'hard' THEN 1 ELSE 0 END) AS hard_bounced,
                    SUM(CASE WHEN spam_reported_at IS NOT NULL THEN 1 ELSE 0 END) AS spam
-            FROM email_logs WHERE student_id = ?""", (student_id,)),
-        ("""SELECT id, email_type, subject, status, sent_at, delivered_at, opened_at, clicked_at,
+            FROM email_logs WHERE {EMAIL_MATCH}""", (student_id, email)),
+        (f"""SELECT id, email_type, subject, status, sent_at, delivered_at, opened_at, clicked_at,
                    bounced_at, bounce_type, error_message
-            FROM email_logs WHERE student_id = ? ORDER BY sent_at DESC, id DESC LIMIT 10""", (student_id,)),
+            FROM email_logs WHERE {EMAIL_MATCH} ORDER BY sent_at DESC, id DESC LIMIT 10""", (student_id, email)),
         ("""SELECT id, request_type AS type, reason, status, admin_note, outcome, created_at, resolved_at
             FROM change_requests WHERE student_id = ? ORDER BY id DESC""", (student_id,)),
         ("""SELECT id, request_type AS type, note AS reason, status, admin_note, created_at, resolved_at

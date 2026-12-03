@@ -938,7 +938,8 @@ body.sheet-locked { overflow: hidden; }
 .sh-hero { display: flex; align-items: center; gap: 14px; }
 .sh-hero-txt { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .sh-name { font-size: 1.3rem; font-weight: 750; letter-spacing: -0.03em; line-height: 1.15; }
-.sh-meta { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-3); flex-wrap: wrap; }
+.sh-meta { font-size: 0.8rem; color: var(--text-3); line-height: 1.45; }
+.sh-meta .geo-flag { margin-right: 6px; vertical-align: -2px; }
 .sh-badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .sh-contact { display: flex; gap: 8px; flex-wrap: wrap; }
 

@@ -132,6 +132,23 @@ class TestStudentProfile:
 
 
 @pytest.mark.admin
+class TestProfileEmailMatching:
+    async def test_unlinked_lifecycle_emails_are_counted_by_address(self, client, admin_headers):
+        """Application/offer emails are logged without a student_id. They must still show up,
+        but an email linked to the same person's OTHER track must not."""
+        sid = await seed_student(test_db, email="Mail@Example.com", domain="web-dev")
+        other = await seed_student(test_db, email="mail@example.com", domain="python")
+        for t, linked in (("application_confirmation", None), ("offer_letter", None),
+                          ("otp_login", sid), ("task_approved", other)):
+            await test_db.insert(
+                "INSERT INTO email_logs (recipient_email, email_type, subject, student_id, status) "
+                "VALUES ('mail@example.com', ?, 'x', ?, 'sent')", (t, linked))
+        p = (await client.get(f"/api/admin/students/{sid}/profile", headers=admin_headers)).json()
+        assert p["emails"]["total"] == 3
+        assert {e["email_type"] for e in p["emails"]["recent"]} == {"application_confirmation", "offer_letter", "otp_login"}
+
+
+@pytest.mark.admin
 class TestListProgressFields:
     async def test_weeks_approved_and_pending_on_list(self, client, admin_headers):
         sid = await seed_student(test_db, email="dots@example.com", status="enrolled")
