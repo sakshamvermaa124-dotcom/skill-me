@@ -179,6 +179,12 @@
     <priority>0.80</priority>
   </url>
   <url>
+    <loc>https://www.skill-me-intern.in/internships/ai</loc>
+    <lastmod>2026-12-03</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
     <loc>https://www.skill-me-intern.in/guides/how-to-get-an-aws-internship</loc>
     <lastmod>2026-11-28</lastmod>
     <changefreq>monthly</changefreq>

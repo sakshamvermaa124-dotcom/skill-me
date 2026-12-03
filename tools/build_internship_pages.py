@@ -152,13 +152,17 @@ SEO = {
              'build an automated UI test suite. Week 4: add an API test suite, a coverage report and CI.'),
         ]),
     'java-spring-boot': dict(
-        title='Spring Boot Internship: Java, Remote (4 Weeks) | SkillMe',
-        description='Remote Java Spring Boot internship. Grow a Java console app into a Spring Boot REST API with H2, tests and API docs in 4 reviewed weeks.',
-        h1='Java Spring Boot internship, remote',
-        answer="SkillMe's Spring Boot internship is a 4-week remote Java internship, open worldwide. You grow one app "
-               'from a Java console program into a Spring Boot REST API with H2, validation, tests and API docs, one '
-               'reviewed milestone a week.',
+        title='Java Internship with Spring Boot (Remote, 4 Weeks) | SkillMe',
+        description='Remote Java internship, open worldwide. Core Java first, then Spring Boot: build a REST API with '
+                    'H2, tests and API docs in 4 reviewed weekly milestones.',
+        h1='Java internship with Spring Boot, remote',
+        answer="SkillMe's Java internship is a 4-week remote internship, open worldwide. Weeks 1 and 2 are core Java: "
+               'classes, collections and file storage in a console app. Weeks 3 and 4 turn it into a Spring Boot REST '
+               'API with H2, validation, tests and API docs, one reviewed milestone a week.',
         faq=[
+            ('Is this a Java internship or a Spring Boot internship?',
+             'Both. Weeks 1 and 2 are core Java (classes, ArrayList, Scanner input, file storage) in a console app. '
+             'Week 3 moves the same app to Spring Boot, so you finish with a Java REST API.'),
             ('What will I build in this Spring Boot internship?',
              'One of three apps (BankPulse, ShopSphere or TaskForge). Weeks 1 and 2 are core Java with file storage; '
              'week 3 turns it into a Spring Boot REST API with H2; week 4 adds validation, tests and API docs.'),
@@ -247,6 +251,10 @@ SEO = {
              'adds real-time messaging with Socket.IO.'),
             ('Is the Node.js internship remote?',
              'Yes. It is fully remote and open to students in any country, at about {hours} hours a week.'),
+            ('Which backend internship should I choose?',
+             'SkillMe runs three backend tracks. Choose Node.js if you work in JavaScript, the Java internship with '
+             'Spring Boot if you work in Java, or the SDE internship if you want a Python backend service with a '
+             'strong focus on data structures and testing.'),
         ]),
     'sql-databases': dict(
         title='SQL Internship Remote: Databases (4 Weeks) | SkillMe',
@@ -399,6 +407,14 @@ CATEGORY = {
     'webdev': 'fullstack', 'react': 'fullstack', 'node': 'fullstack', 'uiux': 'fullstack',
     'python': 'ai', 'ai-engineer': 'ai', 'genai': 'ai', 'ml': 'ai', 'datascience': 'ai', 'ai-pm': 'ai',
     'cloud': 'mobile', 'flutter': 'mobile',
+}
+# /internships/ai: compares the AI tracks. slug -> who it suits (shown on the card and in the table).
+AI_TRACKS = {
+    'ai-engineer': 'You want to build LLM apps that call tools and answer from documents, tested with evals.',
+    'generative-ai': 'You are new to LLMs and want to build your first chatbot or document Q&A app.',
+    'machine-learning': 'You want to train, compare and evaluate models yourself, then ship them as an app.',
+    'data-science': 'You like analysing real data, finding patterns and explaining results with charts.',
+    'ai-product-management': 'You want to define and launch AI features without writing production code.',
 }
 CATEGORY_LABEL = {'fullstack': 'Web & design', 'ai': 'AI, data & Python', 'systems': 'Systems & core', 'mobile': 'Mobile & cloud'}
 
@@ -612,11 +628,11 @@ def head(title, description, canonical, graph):
 
 # Footer links worded the way people search, so every page links to every track with its keyword.
 FOOTER_LINKS = [
-    ('cloud-aws', 'AWS internship'), ('python', 'Python internship'), ('data-science', 'Data science internship'),
+    ('ai', 'AI internships'), ('cloud-aws', 'AWS internship'), ('python', 'Python internship'), ('data-science', 'Data science internship'),
     ('full-stack-web-development', 'Web development internship'), ('react-frontend', 'React internship'),
     ('nodejs-backend', 'Node.js internship'), ('ai-engineer', 'AI engineer internship'),
     ('generative-ai', 'Generative AI internship'), ('machine-learning', 'Machine learning internship'),
-    ('software-engineering', 'SDE internship'), ('java-spring-boot', 'Spring Boot internship'),
+    ('software-engineering', 'SDE internship'), ('java-spring-boot', 'Java internship'),
     ('cpp-dsa', 'DSA internship'), ('devops', 'DevOps internship'), ('flutter-app-development', 'Flutter internship'),
     ('cybersecurity', 'Cybersecurity internship'), ('sql-databases', 'SQL internship'),
     ('ui-ux-design', 'UI/UX design internship'), ('ai-product-management', 'AI product management internship'),
@@ -977,6 +993,9 @@ def render_track(t, projects, all_tracks):
     guide_link = ''.join(
         f'\n        <p class="ip-guide"><span class="eyebrow">Guide</span> <a href="/guides/{g["slug"]}">{esc(g["h1"])}</a></p>'
         for g in GUIDES if g['track'] == slug)
+    if slug in AI_TRACKS:
+        guide_link += (f'\n        <p class="ip-guide"><span class="eyebrow">Compare</span> '
+                       f'<a href="/internships/ai">All {len(AI_TRACKS)} AI internships compared</a></p>')
     p.append(f"""
         </div>
       </div>
@@ -1116,7 +1135,7 @@ def render_hub(tracks, curriculum):
         <section class="ih-group" data-category="{c}" aria-labelledby="ih-{c}">
           <div class="ih-group-head">
             <h3 class="h3" id="ih-{c}"><span class="ih-dot" data-cat="{c}" aria-hidden="true"></span>{esc(CATEGORY_LABEL[c])}</h3>
-            <p>{esc(CATEGORY_BLURB[c])}</p>
+            <p>{esc(CATEGORY_BLURB[c])}{' <a href="/internships/ai" class="btn-link">Compare the AI internships &rarr;</a>' if c == 'ai' else ''}</p>
           </div>
           <div class="ih-grid">""")
         for t in by_cat[c]:
@@ -1148,6 +1167,125 @@ def render_hub(tracks, curriculum):
     </section>
 """ + HUB_GUIDES + TRUST + """  </main>
 """ + HUB_SCRIPT)
+    p.append(FOOTER)
+    return ''.join(p)
+
+
+# ── AI internships comparison page (/internships/ai) ─────────────────────────
+
+def render_ai(tracks, curriculum):
+    canonical = url_for('ai')
+    ai = [t for t in tracks if t['slug'] in AI_TRACKS]
+    hours = curriculum[ai[0]['cur']][0]['weeks']['1']['est_hours'].replace('-', '–')
+    names = join_list([t['noun'] for t in ai])
+    title = 'AI Internships (Remote): Compare 5 Tracks | SkillMe'
+    description = (f'{len(ai)} remote AI internships, open worldwide: AI engineer, generative AI, machine learning, '
+                   'data science and AI product management. Compare and choose.')
+    answer = (f'SkillMe runs {len(ai)} remote AI internships, each 4 weeks with one reviewed milestone a week: '
+              f'{names}. Choose by what you want to do: build LLM apps, train models, analyse data, or define AI '
+              f'products. Top performers earn a stipend of {STIPEND}.')
+    faq = [
+        ('Which AI internship is best for beginners?',
+         'All five start at beginner level in week 1. If you are new to AI, Generative AI starts with your first LLM '
+         'API call, and Data Science starts with exploring a dataset in pandas.'),
+        ('Is there an AI internship without coding?',
+         'Yes. AI Product Management needs no code: you write a PRD and an eval spec, build a clickable prototype and '
+         'plan the launch of an AI feature.'),
+        ('Do I need maths for an AI internship?',
+         'Machine Learning and Data Science use basic statistics and model evaluation. AI Engineer and Generative AI '
+         'focus on building with LLM APIs and need very little maths.'),
+        ('What is the difference between the AI Engineer and Generative AI internships?',
+         'Generative AI is the gentler start: prompts, conversation memory, answering from your own documents and a '
+         'Streamlit app. AI Engineer goes further into engineering: an agent that calls tools, uses RAG, and is '
+         'tested with evals and guardrails behind an API.'),
+        ('Are these AI internships remote?',
+         f'Yes. All of them are fully remote and open to students in any country, at about {hours} hours a week.'),
+        ('Is there an AI internship with stipend?',
+         f'Top performers in every AI track earn a stipend of {STIPEND}. {STIPEND_TERMS}'),
+    ]
+    graph = [
+        breadcrumbs(('SkillMe', SITE + '/'), ('Internships', url_for()), ('AI internships', canonical)),
+        {
+            '@type': 'ItemList',
+            '@id': canonical + '#list',
+            'name': 'SkillMe remote AI internships',
+            'numberOfItems': len(ai),
+            'itemListElement': [{'@type': 'ListItem', 'position': i, 'name': f"{t['noun']} internship",
+                                 'url': url_for(t['slug'])} for i, t in enumerate(ai, 1)],
+        },
+        {
+            '@type': 'FAQPage',
+            '@id': canonical + '#faq',
+            'mainEntity': [{'@type': 'Question', 'name': q, 'acceptedAnswer': {'@type': 'Answer', 'text': a}}
+                           for q, a in faq],
+        },
+    ]
+    p = [head(title, description, canonical, graph)]
+    p.append(f"""
+  <main id="main">
+    <section class="ip-hero">
+      <div class="container">
+        <nav class="ip-crumbs" aria-label="Breadcrumb"><a href="/">SkillMe</a><span aria-hidden="true">/</span><a href="/internships">Internships</a><span aria-hidden="true">/</span><span aria-current="page">AI</span></nav>
+        <span class="eyebrow">{len(ai)} AI internships · 4 weeks each · open worldwide</span>
+        <h1 class="h1 ip-title">AI internships: remote, and which one to choose</h1>
+        <p class="lead ip-lead">{esc(answer)}</p>
+      </div>
+    </section>
+
+    <section class="section section-soft ip-section" aria-labelledby="compare-title">
+      <div class="container">
+        <h2 class="h2" id="compare-title">Compare the {len(ai)} AI internships</h2>
+        <div class="ih-grid" style="margin-top:24px">""")
+    for t in ai:
+        projects = curriculum[t['cur']]
+        first = projects[0]
+        more = f' <span class="ih-more">+{len(projects) - 1} more</span>' if len(projects) > 1 else ''
+        tech = ''.join(f'<li>{esc(x)}</li>' for x in t['tech'].split(' · '))
+        p.append(f"""
+          <article class="card ih-card">
+            <h3 class="ih-card-title"><a href="/internships/{t['slug']}">{esc(t['noun'])} internship</a></h3>
+            <p class="ih-build"><span class="ih-label mono">You build</span>{inline(first['project_name'])}{more}</p>
+            <p class="ih-tagline"><strong>Best if:</strong> {esc(AI_TRACKS[t['slug']])}</p>
+            <ul class="ih-tech" role="list" aria-label="Tech stack">{tech}</ul>
+            <div class="ih-actions">
+              <a href="/quiz?domain={t['quiz']}" class="btn btn-primary" aria-label="Apply for the {esc(t['noun'])} internship">Apply {ARROW}</a>
+              <a href="/internships/{t['slug']}" class="btn btn-ghost" aria-label="View details of the {esc(t['noun'])} internship">View details</a>
+            </div>
+          </article>""")
+    p.append(f"""
+        </div>
+      </div>
+    </section>
+
+    <section class="section ip-section" aria-labelledby="choose-title">
+      <div class="container ip-narrow ig-prose">
+        <h2 class="h2" id="choose-title">How to choose your AI internship</h2>
+        <ul>
+          <li><strong>You want to build with LLMs:</strong> start with <a href="/internships/generative-ai">Generative AI</a> if they are new to you, or go to <a href="/internships/ai-engineer">AI Engineer</a> for agents, tools, RAG and evals.</li>
+          <li><strong>You want to train models:</strong> <a href="/internships/machine-learning">Machine Learning</a> covers training, comparing and evaluating models with scikit-learn, then shipping them as an app.</li>
+          <li><strong>You enjoy working with data:</strong> <a href="/internships/data-science">Data Science</a> is about cleaning real data, finding patterns and explaining them. Read <a href="/guides/how-to-get-a-data-science-internship">how to get a data science internship</a> too.</li>
+          <li><strong>You prefer product over code:</strong> <a href="/internships/ai-product-management">AI Product Management</a> takes an AI feature from problem to PRD, eval spec, prototype and launch plan.</li>
+          <li><strong>You mainly want stronger Python first:</strong> the <a href="/internships/python">Python internship</a> builds the foundations every AI track uses.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section section-soft ip-section" aria-labelledby="faq-title">
+      <div class="container ip-narrow">
+        <h2 class="h2" id="faq-title">AI internships: questions and answers</h2>
+        <div class="accordion ip-faq">""")
+    for i, (q, a) in enumerate(faq):
+        p.append(f"""
+          <details{' open' if i == 0 else ''}>
+            <summary>{esc(q)}</summary>
+            <div class="acc-body"><p>{esc(a)}</p></div>
+          </details>""")
+    p.append("""
+        </div>
+      </div>
+    </section>
+""" + TRUST + """  </main>
+""")
     p.append(FOOTER)
     return ''.join(p)
 
@@ -1309,6 +1447,7 @@ def build_blocks(tracks, curriculum, lastmod):
 
     urls = [f'  <url>\n    <loc>{url_for()}</loc>\n    <lastmod>{lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.90</priority>\n  </url>']
     urls += [f'  <url>\n    <loc>{url_for(t["slug"])}</loc>\n    <lastmod>{lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.80</priority>\n  </url>' for t in tracks]
+    urls.append(f'  <url>\n    <loc>{url_for("ai")}</loc>\n    <lastmod>{lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.85</priority>\n  </url>')
     urls += [f'  <url>\n    <loc>{guide_url(g["slug"])}</loc>\n    <lastmod>{g["updated"]}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.70</priority>\n  </url>' for g in GUIDES]
     out.append(replace_block(
         os.path.join(ROOT, 'sitemap.xml'),
@@ -1319,7 +1458,8 @@ def build_blocks(tracks, curriculum, lastmod):
     lines = ['## Internship pages', '',
              f'Each track has its own page with the weekly milestones, the project built, and answers to common questions. '
              f'All tracks are 4 weeks, remote, open worldwide, and pay a stipend of {STIPEND} to top performers only.', '',
-             f'- [All internships]({url_for()}): Hub page listing every track.']
+             f'- [All internships]({url_for()}): Hub page listing every track.',
+             f'- [AI internships]({url_for("ai")}): Compares the {len(AI_TRACKS)} AI tracks and who each one suits.']
     for t in tracks:
         first = curriculum[t['cur']][0]
         lines.append(f'- [{t["noun"]} internship]({url_for(t["slug"])}): {t["tech"]}. Project: {plain(first["project_name"])}.')
@@ -1381,6 +1521,7 @@ def main():
     files = {os.path.join(OUT_DIR, 'index.html'): render_hub(tracks, curriculum)}
     for t in tracks:
         files[os.path.join(OUT_DIR, t['slug'] + '.html')] = render_track(t, curriculum[t['cur']], tracks)
+    files[os.path.join(OUT_DIR, 'ai.html')] = render_ai(tracks, curriculum)
     by_slug = {t['slug']: t for t in tracks}
     for g in GUIDES:
         files[os.path.join(GUIDE_DIR, g['slug'] + '.html')] = render_guide(g, by_slug[g['track']])

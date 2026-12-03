@@ -18,6 +18,7 @@ SkillMe runs 20 tracks, each a 4-week internship with one project milestone per 
 Each track has its own page with the weekly milestones, the project built, and answers to common questions. All tracks are 4 weeks, remote, open worldwide, and pay a stipend of up to $100 a month to top performers only.
 
 - [All internships](https://www.skill-me-intern.in/internships): Hub page listing every track.
+- [AI internships](https://www.skill-me-intern.in/internships/ai): Compares the 5 AI tracks and who each one suits.
 - [Full Stack Web Development internship](https://www.skill-me-intern.in/internships/full-stack-web-development): HTML5 · CSS3 · JavaScript. Project: Modern Interactive Portfolio & DevStudio.
 - [Python internship](https://www.skill-me-intern.in/internships/python): Python 3 · OOP · APIs. Project: PyAnalytics: Local Automation & Data Processing Hub.
 - [React Frontend internship](https://www.skill-me-intern.in/internships/react-frontend): React 18 · Next.js · TypeScript. Project: OmniStore: Modern Next.js E-Commerce & SaaS Marketplace.
