@@ -766,3 +766,13 @@ tr.an-click:hover td { background: var(--surface-2); }
   .geo-new { flex-direction: column; gap: 8px; padding: 12px 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .geo-map-skeleton { animation: none; } }
+
+/* Students page: bulk action bar (sticky so it stays reachable on 100-row pages) */
+.students-bulk { position: sticky; top: 8px; z-index: 5; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px; margin-bottom: 16px; background: var(--surface); border: 1px solid var(--accent-line); border-radius: 12px; box-shadow: var(--shadow-md); }
+.students-bulk-info { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; min-width: 0; }
+.students-bulk-count { font-size: 0.88rem; font-weight: 600; color: var(--text-primary); }
+.students-bulk-breakdown { font-size: 0.78rem; color: var(--text-muted); }
+.students-bulk-link { background: none; border: 0; padding: 0; font: inherit; font-size: 0.8rem; font-weight: 600; color: var(--accent-text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.students-bulk-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#students-table tr.is-selected td { background: var(--accent-wash); }
+@media (max-width: 720px) { .students-bulk { flex-direction: column; align-items: stretch; } }

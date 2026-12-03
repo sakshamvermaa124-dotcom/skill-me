@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="theme.css?v=6b34a17087">
-  <link rel="stylesheet" href="admin.css?v=4e8017b0e6">
+  <link rel="stylesheet" href="admin.css?v=a0190cdb9f">
   <script src="theme.js?v=515b2d143f" defer></script>
 </head>
 <body>
@@ -251,13 +251,19 @@
       </div>
 
       <!-- Bulk action bar (shown once a student is ticked) -->
-      <div id="students-bulk-bar" style="display:none;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 18px;margin-bottom:16px;background:var(--accent-wash);border:1px solid var(--accent-line);border-radius:12px;">
-        <span id="students-selected-count" style="font-size:0.85rem;font-weight:600;color:var(--text-primary);">0 selected</span>
-        <button class="btn btn-ghost btn-sm" id="students-select-matching" style="display:none;" onclick="selectAllMatchingStudents()"></button>
-        <button class="btn btn-sm btn-tone-accent" onclick="bulkStudentAction('shortlisted')">Shortlist</button>
-        <button class="btn btn-sm btn-tone-ok" onclick="bulkStudentAction('enrolled')">Enroll</button>
-        <button class="btn btn-sm btn-tone-danger" onclick="bulkStudentAction('dropped')">Drop</button>
-        <button class="btn btn-ghost btn-sm" style="margin-left:auto;" onclick="clearStudentSelection()">Clear</button>
+      <div id="students-bulk-bar" class="students-bulk" style="display:none;" role="region" aria-label="Bulk actions for selected students">
+        <div class="students-bulk-info">
+          <div id="students-selected-count" class="students-bulk-count">0 selected</div>
+          <div id="students-selected-breakdown" class="students-bulk-breakdown"></div>
+          <button class="students-bulk-link" id="students-select-matching" style="display:none;" onclick="selectAllMatchingStudents()"></button>
+        </div>
+        <div class="students-bulk-actions">
+          <button class="btn btn-sm btn-tone-accent" id="students-bulk-shortlisted" style="display:none;" onclick="bulkStudentAction('shortlisted')"></button>
+          <button class="btn btn-sm btn-tone-ok" id="students-bulk-enrolled" style="display:none;" onclick="bulkStudentAction('enrolled')"></button>
+          <button class="btn btn-sm btn-tone-danger" id="students-bulk-dropped" style="display:none;" onclick="bulkStudentAction('dropped')"></button>
+          <span id="students-bulk-none" class="students-bulk-breakdown" style="display:none;">No bulk action fits these students</span>
+          <button class="btn btn-ghost btn-sm" onclick="clearStudentSelection()">Clear selection</button>
+        </div>
       </div>
 
       <div class="panel">
@@ -776,7 +782,7 @@
 </div>
 
 <script src="config.js?v=a6d0001538" defer></script>
-<script src="admin.js?v=e0ebcb31d4" defer></script>
+<script src="admin.js?v=e19792370e" defer></script>
 <script src="admin-email.js?v=43c0a85d46" defer></script>
 <script src="admin-recovery.js?v=f85f90e16f" defer></script>
 <script src="admin-geo.js?v=ad65a779fe" defer></script>

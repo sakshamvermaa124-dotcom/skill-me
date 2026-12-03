@@ -47,10 +47,13 @@ const studentsState = {
   limit: STUDENTS_PAGE_SIZES.includes(Number(localStorage.getItem('skillme_admin_students_page_size')))
     ? Number(localStorage.getItem('skillme_admin_students_page_size')) : STUDENTS_PAGE_SIZE,
 };
-// Bulk selection on the Students page: explicit ids (kept across pages), or "every student
-// matching the current filters" (studentsAllMatching) — the server resolves that list itself.
-const selectedStudentIds = new Set();
+// Bulk selection on the Students page: explicit students (id → current status, kept across
+// pages so the bar knows which actions apply), or "every student matching the current filters"
+// (studentsAllMatching) — the server resolves that list itself and reports counts per status.
+const selectedStudents = new Map();
 let studentsAllMatching = false;
+let studentsMatchingCounts = null; // GET /students/status-counts for the all-matching selection
+let _studentsCountsReq = 0;
 const alumniState   = { page: 1, q: '', total: 0, totalPages: 1 };
 
 const PAGE_META = {
@@ -575,9 +578,14 @@ function renderStudents(students) {
     updateStudentsBulkBar();
     return;
   }
-  tbody.innerHTML = students.map(s => `
-    <tr>
-      <td><input type="checkbox" class="student-row-check" data-id="${Number(s.id)}" aria-label="Select ${esc(s.first_name)} ${esc(s.last_name)}" ${studentsAllMatching || selectedStudentIds.has(s.id) ? 'checked' : ''} onchange="toggleStudentSelected(${Number(s.id)}, this.checked)" /></td>
+  // A selected student's status may have changed since it was ticked (single-row action,
+  // another admin) — keep the remembered status current so the bulk bar stays right.
+  students.forEach(s => { if (selectedStudents.has(s.id)) selectedStudents.set(s.id, s.status); });
+  tbody.innerHTML = students.map(s => {
+    const checked = studentsAllMatching || selectedStudents.has(s.id);
+    return `
+    <tr class="${checked ? 'is-selected' : ''}">
+      <td><input type="checkbox" class="student-row-check" data-id="${Number(s.id)}" aria-label="Select ${esc(s.first_name)} ${esc(s.last_name)}" ${checked ? 'checked' : ''} onchange="toggleStudentSelected(${Number(s.id)}, this.checked)" /></td>
       <td>
         <div style="display:flex;align-items:center;gap:10px;">
           <div class="avatar">${esc(((s.first_name || '?')[0] || '?').toUpperCase())}</div>
@@ -593,69 +601,175 @@ function renderStudents(students) {
       <td>${statusBadge(s.status)}</td>
       <td style="color:var(--text-muted);font-size:0.82rem;">${fmtDate(s.created_at)}</td>
       <td>${studentActions(s)}</td>
-    </tr>`).join('');
+    </tr>`;
+  }).join('');
   updateStudentsBulkBar();
 }
 
 // ─── STUDENTS: BULK SELECTION & ACTIONS ───
+// Which current statuses each bulk action applies to — mirrors BULK_STUDENT_SOURCES on the server.
+const BULK_STUDENT_SOURCES = {
+  shortlisted: ['applied'],
+  enrolled:    ['applied', 'shortlisted', 'dropped'],
+  dropped:     ['applied', 'shortlisted', 'enrolled', 'completed'],
+};
+const BULK_STUDENT_LABELS = {
+  shortlisted: { verb: 'Shortlist', ing: 'Shortlisting', done: 'Shortlisted', email: 'a shortlist email' },
+  enrolled:    { verb: 'Enroll',    ing: 'Enrolling',    done: 'Enrolled',    email: 'an offer letter' },
+  dropped:     { verb: 'Drop',      ing: 'Dropping',     done: 'Dropped',     email: null },
+};
+const STUDENT_STATUS_ORDER = ['applied', 'shortlisted', 'enrolled', 'completed', 'dropped'];
+
 function toggleStudentSelected(id, checked) {
   if (studentsAllMatching) {
     // Unticking one row out of "all matching" falls back to an explicit list of what's visible
-    studentsAllMatching = false;
-    selectedStudentIds.clear();
-    allStudents.forEach(s => selectedStudentIds.add(s.id));
+    exitAllMatching();
+    allStudents.forEach(s => selectedStudents.set(s.id, s.status));
   }
-  if (checked) selectedStudentIds.add(id);
-  else selectedStudentIds.delete(id);
+  const s = allStudents.find(x => x.id === id);
+  if (checked && s) selectedStudents.set(id, s.status);
+  else selectedStudents.delete(id);
+  syncStudentRowChecks();
   updateStudentsBulkBar();
 }
 
 function toggleSelectPageStudents(checked) {
-  studentsAllMatching = false;
-  allStudents.forEach(s => checked ? selectedStudentIds.add(s.id) : selectedStudentIds.delete(s.id));
-  document.querySelectorAll('.student-row-check').forEach(cb => { cb.checked = checked; });
+  exitAllMatching();
+  allStudents.forEach(s => checked ? selectedStudents.set(s.id, s.status) : selectedStudents.delete(s.id));
+  syncStudentRowChecks();
   updateStudentsBulkBar();
 }
 
-function selectAllMatchingStudents() {
+async function selectAllMatchingStudents() {
   studentsAllMatching = true;
-  document.querySelectorAll('.student-row-check').forEach(cb => { cb.checked = true; });
+  studentsMatchingCounts = null; // "Counting…" until the server answers
+  syncStudentRowChecks();
   updateStudentsBulkBar();
+  const reqId = ++_studentsCountsReq;
+  const params = new URLSearchParams({ paid: 'false' });
+  if (studentsState.status) params.set('status', studentsState.status);
+  if (studentsState.q) params.set('q', studentsState.q);
+  if (studentsState.country) params.set('country', studentsState.country);
+  try {
+    const counts = await api(`/api/admin/students/status-counts?${params}`);
+    if (reqId !== _studentsCountsReq || !studentsAllMatching) return;
+    studentsMatchingCounts = counts;
+  } catch (e) {
+    if (reqId !== _studentsCountsReq) return;
+    toast(`Could not count matching students: ${e.message}`, 'error');
+    exitAllMatching();
+    allStudents.forEach(s => selectedStudents.set(s.id, s.status)); // fall back to this page
+  }
+  syncStudentRowChecks();
+  updateStudentsBulkBar();
+}
+
+function exitAllMatching() {
+  studentsAllMatching = false;
+  studentsMatchingCounts = null;
+  _studentsCountsReq++; // drop any in-flight count
 }
 
 function clearStudentSelection() {
-  studentsAllMatching = false;
-  selectedStudentIds.clear();
-  document.querySelectorAll('.student-row-check').forEach(cb => { cb.checked = false; });
+  exitAllMatching();
+  selectedStudents.clear();
+  syncStudentRowChecks();
   updateStudentsBulkBar();
 }
 
-function studentSelectionCount() {
-  return studentsAllMatching ? studentsState.total : selectedStudentIds.size;
+// Tick/untick the visible rows to match the selection, without re-rendering the table.
+function syncStudentRowChecks() {
+  document.querySelectorAll('.student-row-check').forEach(cb => {
+    const on = studentsAllMatching || selectedStudents.has(Number(cb.dataset.id));
+    cb.checked = on;
+    cb.closest('tr')?.classList.toggle('is-selected', on);
+  });
+}
+
+// What the current selection holds: total, per-status counts, and how many each action fits.
+// null while the all-matching counts are still loading.
+function studentSelectionSummary() {
+  if (studentsAllMatching) {
+    if (!studentsMatchingCounts) return null;
+    return {
+      total: studentsMatchingCounts.total || 0,
+      byStatus: studentsMatchingCounts.by_status || {},
+      eligible: studentsMatchingCounts.eligible || {},
+    };
+  }
+  const byStatus = {};
+  selectedStudents.forEach(status => { byStatus[status] = (byStatus[status] || 0) + 1; });
+  const eligible = {};
+  for (const [action, sources] of Object.entries(BULK_STUDENT_SOURCES)) {
+    eligible[action] = sources.reduce((n, src) => n + (byStatus[src] || 0), 0);
+  }
+  return { total: selectedStudents.size, byStatus, eligible };
 }
 
 function updateStudentsBulkBar() {
   const bar = document.getElementById('students-bulk-bar');
   if (!bar) return;
-  const count = studentSelectionCount();
-  const pageAllSelected = allStudents.length > 0 && allStudents.every(s => studentsAllMatching || selectedStudentIds.has(s.id));
+  const pageSelected = allStudents.filter(s => studentsAllMatching || selectedStudents.has(s.id)).length;
   const headerCb = document.getElementById('students-select-all');
-  if (headerCb) headerCb.checked = pageAllSelected;
-  if (!count) { bar.style.display = 'none'; return; }
-  bar.style.display = 'flex';
-  const countEl = document.getElementById('students-selected-count');
-  if (countEl) {
-    countEl.textContent = studentsAllMatching
-      ? `All ${count.toLocaleString()} matching students selected`
-      : `${count.toLocaleString()} selected`;
+  if (headerCb) {
+    headerCb.checked = allStudents.length > 0 && pageSelected === allStudents.length;
+    headerCb.indeterminate = pageSelected > 0 && pageSelected < allStudents.length;
   }
+  if (!studentsAllMatching && !selectedStudents.size) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+
+  const summary = studentSelectionSummary();
+  const countEl = document.getElementById('students-selected-count');
+  const breakdownEl = document.getElementById('students-selected-breakdown');
+  if (countEl && !_bulkStudentsRunning) {
+    countEl.textContent = !summary
+      ? 'Counting matching students…'
+      : studentsAllMatching
+        ? `All ${summary.total.toLocaleString()} matching students selected`
+        : `${summary.total.toLocaleString()} student${summary.total !== 1 ? 's' : ''} selected`
+          + (summary.total > pageSelected ? ` (${pageSelected} on this page)` : '');
+  }
+  if (breakdownEl) {
+    breakdownEl.textContent = summary
+      ? STUDENT_STATUS_ORDER.filter(st => summary.byStatus[st])
+          .map(st => `${summary.byStatus[st].toLocaleString()} ${st}`).join(' · ')
+      : '';
+  }
+
   // Gmail-style: once the whole page is ticked, offer to extend to every matching student
   const more = document.getElementById('students-select-matching');
   if (more) {
-    const offer = !studentsAllMatching && pageAllSelected && studentsState.total > allStudents.length;
+    const offer = !studentsAllMatching && allStudents.length > 0
+      && pageSelected === allStudents.length && studentsState.total > selectedStudents.size;
     more.style.display = offer ? '' : 'none';
-    if (offer) more.textContent = `Select all ${studentsState.total.toLocaleString()} matching`;
+    if (offer) more.textContent = `Select all ${studentsState.total.toLocaleString()} matching students`;
   }
+
+  // Only show the actions that apply to someone in the selection, with how many they'd change.
+  let shown = 0;
+  for (const action of Object.keys(BULK_STUDENT_SOURCES)) {
+    const btn = document.getElementById(`students-bulk-${action}`);
+    if (!btn) continue;
+    const n = summary ? summary.eligible[action] || 0 : 0;
+    btn.style.display = n ? '' : 'none';
+    btn.disabled = _bulkStudentsRunning;
+    if (!n) continue;
+    shown++;
+    const L = BULK_STUDENT_LABELS[action];
+    const verb = action === 'enrolled' && sourcesOnly(summary, ['dropped']) ? 'Re-enroll' : L.verb;
+    btn.textContent = `${verb} ${n.toLocaleString()}`;
+    const skip = summary.total - n;
+    btn.title = skip
+      ? `${verb} ${n.toLocaleString()} · ${skip.toLocaleString()} selected student${skip !== 1 ? 's are' : ' is'} not eligible and will be left as they are`
+      : `${verb} all ${n.toLocaleString()} selected`;
+  }
+  const none = document.getElementById('students-bulk-none');
+  if (none) none.style.display = summary && !shown ? '' : 'none';
+}
+
+// True when every student in the selection has one of `statuses`.
+function sourcesOnly(summary, statuses) {
+  return Object.entries(summary.byStatus).every(([st, n]) => !n || statuses.includes(st));
 }
 
 // Brevo credits left today across all accounts that still have quota; null if unknown.
@@ -669,23 +783,25 @@ async function emailCreditsLeft() {
   }
 }
 
-const BULK_STUDENT_LABELS = {
-  shortlisted: { verb: 'Shortlist', ing: 'Shortlisting', done: 'Shortlisted', email: 'a shortlist email' },
-  enrolled:    { verb: 'Enroll',    ing: 'Enrolling',    done: 'Enrolled',    email: 'an offer letter' },
-  dropped:     { verb: 'Drop',      ing: 'Dropping',     done: 'Dropped',     email: null },
-};
-
 let _bulkStudentsRunning = false;
 async function bulkStudentAction(target) {
   const L = BULK_STUDENT_LABELS[target];
-  const count = studentSelectionCount();
-  if (!L || !count || _bulkStudentsRunning) return;
-  const who = `${studentsAllMatching ? 'up to ' : ''}${count.toLocaleString()} student${count !== 1 ? 's' : ''}`;
+  const summary = studentSelectionSummary();
+  if (!L || !summary || _bulkStudentsRunning) return;
+  const sources = BULK_STUDENT_SOURCES[target];
+  const count = summary.eligible[target] || 0;
+  if (!count) return;
+  const skip = summary.total - count;
+  const who = `${count.toLocaleString()} student${count !== 1 ? 's' : ''}`;
 
   let msg = `${L.verb} ${who}?`;
+  const from = sources.filter(st => summary.byStatus[st])
+    .map(st => `${summary.byStatus[st].toLocaleString()} ${st}`).join(', ');
+  if (from) msg += `\n(${from})`;
+  if (skip) msg += `\n\n${skip.toLocaleString()} other selected student${skip !== 1 ? 's are' : ' is'} not eligible and will be left as ${skip !== 1 ? 'they are' : 'is'}.`;
   if (L.email) {
     const credits = await emailCreditsLeft();
-    msg += `\n\nEach one gets ${L.email} (up to ${count.toLocaleString()} emails).`;
+    msg += `\n\nEach one gets ${L.email} (${count.toLocaleString()} email${count !== 1 ? 's' : ''}).`;
     if (credits !== null) {
       msg += ` Brevo credits left today: ${credits.toLocaleString()}.`;
       if (count > credits) {
@@ -695,15 +811,12 @@ async function bulkStudentAction(target) {
   } else {
     msg += `\n\nTheir progress, payments and certificates are kept — you can re-enroll them later.`;
   }
-  msg += `\n\nStudents already past this step are skipped.`;
   if (!confirm(msg)) return;
 
   _bulkStudentsRunning = true;
-  const bar = document.getElementById('students-bulk-bar');
-  const buttons = bar ? [...bar.querySelectorAll('button')] : [];
-  buttons.forEach(b => { b.disabled = true; });
+  updateStudentsBulkBar(); // disables the action buttons
   const countEl = document.getElementById('students-selected-count');
-  const progress = (n) => { if (countEl) countEl.textContent = `${L.ing}… ${n.toLocaleString()} done`; };
+  const progress = (n) => { if (countEl) countEl.textContent = `${L.ing}… ${n.toLocaleString()} of ${count.toLocaleString()}`; };
   progress(0);
 
   let updated = 0;
@@ -724,8 +837,8 @@ async function bulkStudentAction(target) {
         country: studentsState.country || null,
         paid: false, // the Students page never shows alumni
       };
-      // The server handles CHUNK per call and reports how many still match; stop when done
-      // or when a round makes no progress (e.g. only failing students are left).
+      // The server only picks eligible students, handles CHUNK per call and reports how many
+      // still match; stop when done or when a round makes no progress (only failing ones left).
       for (let round = 0; round < 200; round++) {
         const r = await api('/api/admin/students/bulk-status', {
           method: 'POST', body: JSON.stringify({ status: target, filter }),
@@ -734,7 +847,8 @@ async function bulkStudentAction(target) {
         if (!r.remaining || !r.updated) break;
       }
     } else {
-      const ids = [...selectedStudentIds];
+      // Send only the students this action applies to — no wasted rows, no "skipped" noise.
+      const ids = [...selectedStudents].filter(([, st]) => sources.includes(st)).map(([id]) => id);
       for (let i = 0; i < ids.length; i += CHUNK) {
         const r = await api('/api/admin/students/bulk-status', {
           method: 'POST', body: JSON.stringify({ status: target, student_ids: ids.slice(i, i + CHUNK) }),
@@ -743,7 +857,7 @@ async function bulkStudentAction(target) {
       }
     }
     const parts = [`${L.done} ${updated.toLocaleString()} student${updated !== 1 ? 's' : ''}`];
-    if (skipped) parts.push(`${skipped.toLocaleString()} skipped (already past this step)`);
+    if (skipped) parts.push(`${skipped.toLocaleString()} skipped (status changed meanwhile)`);
     if (failed.size) parts.push(`${failed.size} failed`);
     toast(parts.join(' · '), failed.size ? 'error' : 'success');
     if (failed.size) console.warn('Bulk student action failures:', Object.fromEntries(failed));
@@ -751,7 +865,6 @@ async function bulkStudentAction(target) {
     toast(`${L.verb} stopped after ${updated.toLocaleString()} student${updated !== 1 ? 's' : ''}: ${e.message}`, 'error');
   } finally {
     _bulkStudentsRunning = false;
-    buttons.forEach(b => { b.disabled = false; });
     clearStudentSelection();
     refreshStudentViews();
   }

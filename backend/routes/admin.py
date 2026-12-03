@@ -347,6 +347,34 @@ async def list_students(
     }
 
 
+@router.get("/students/status-counts", summary="How many students match the filters, per status")
+async def student_status_counts(
+    status: str | None = None,
+    q: str | None = None,
+    paid: bool | None = None,
+    country: str | None = None,
+    _: str = Depends(require_admin),
+):
+    """Counts per status for everyone matching the same filters as GET /students, plus how many
+    each bulk action would apply to. Lets the panel show only the bulk actions that make sense
+    for a "select all matching" selection, with real numbers, without loading every row."""
+    conditions, params = _student_conditions(status, q, country, paid)
+    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    rows = await db.fetch_all(
+        f"SELECT s.status AS status, COUNT(*) AS count FROM students s {where} GROUP BY s.status",
+        tuple(params),
+    )
+    by_status = {r["status"]: int(r["count"] or 0) for r in rows}
+    return {
+        "total": sum(by_status.values()),
+        "by_status": by_status,
+        "eligible": {
+            action: sum(by_status.get(src, 0) for src in sources)
+            for action, sources in BULK_STUDENT_SOURCES.items()
+        },
+    }
+
+
 @router.get("/students/{student_id}", summary="Get student details")
 async def get_student(student_id: int, _: str = Depends(require_admin)):
     """Get a specific student with their enrollment and progress info."""

@@ -114,3 +114,31 @@ class TestBulkStudentStatus:
     async def test_requires_admin(self, client):
         r = await client.post(URL, json={"status": "shortlisted", "student_ids": [1]})
         assert r.status_code in (401, 403)
+
+
+@pytest.mark.admin
+class TestStudentStatusCounts:
+    COUNTS = "/api/admin/students/status-counts"
+
+    async def test_counts_and_eligible_actions_follow_the_filters(self, client, admin_headers):
+        await seed_student(test_db, email="a1@example.com", status="applied")
+        await seed_student(test_db, email="a2@example.com", status="applied")
+        await seed_student(test_db, email="s1@example.com", status="shortlisted")
+        await seed_student(test_db, email="e1@example.com", status="enrolled")
+        await seed_student(test_db, email="x1@example.com", status="applied", domain="data-science")
+
+        r = await client.get(f"{self.COUNTS}?q=web", headers=admin_headers)
+        assert r.status_code == 200
+        data = r.json()
+        assert data["total"] == 4
+        assert data["by_status"] == {"applied": 2, "shortlisted": 1, "enrolled": 1}
+        # Shortlist only applies to applied; enroll to applied+shortlisted; drop to everyone active
+        assert data["eligible"] == {"shortlisted": 2, "enrolled": 3, "dropped": 4}
+
+        only_shortlisted = (await client.get(f"{self.COUNTS}?status=shortlisted", headers=admin_headers)).json()
+        assert only_shortlisted["eligible"]["shortlisted"] == 0
+        assert only_shortlisted["eligible"]["enrolled"] == 1
+
+    async def test_requires_admin(self, client):
+        r = await client.get(self.COUNTS)
+        assert r.status_code in (401, 403)
