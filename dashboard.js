@@ -1919,7 +1919,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const completed = done >= 3;
     const first = escHtml(firstNameOf(s) || 'You');
     const track = describeDomain((data.progress && data.progress[0] && data.progress[0].domain) || s.domain).label;
-    const canFixName = !!(s.name_change && s.name_change.can_edit);
     const price = certPriceLabel();
 
     body.innerHTML = `
@@ -1934,7 +1933,6 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="cert-preview-track">${escHtml(track)} Internship</div>
           <div class="cert-preview-foot"><span>ID&nbsp;SM-••••-••••-••••</span><span>Issued on payment</span></div>
         </div>
-        <p class="checkout-name-check">Your name will be printed exactly like this.${canFixName ? ' <button type="button" class="link-btn" onclick="checkoutFixName()">Not right? Fix it first</button>' : ''}</p>
       </div>
 
       <div class="checkout-main">
@@ -1961,7 +1959,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <input type="text" id="discount-code-milestone" aria-label="Discount code" class="dash-input dash-input--center" placeholder="Enter your discount code" hidden>
         </div>
         <div class="secure-note" data-pay-secure></div>
-        <p class="checkout-legal">Issued the moment you pay, so it's <a href="/refunds" target="_blank" rel="noopener">non-refundable</a>. Check your name above.</p>
+        <p class="checkout-legal">Issued the moment you pay, so it's <a href="/refunds" target="_blank" rel="noopener">non-refundable</a>.</p>
       </div>`;
 
     const toggle = document.getElementById('discount-toggle');
@@ -2111,17 +2109,6 @@ document.addEventListener('DOMContentLoaded', () => {
   window.previewPaymentIssued = function() {
     if (!urlParams.get('preview')) return;
     showPaymentIssued('SM-A1B2-C3D4-E5F6');
-  };
-
-  // "Not right? Fix it first" — the name card lives on the Credentials tab.
-  window.checkoutFixName = function() {
-    window.closePaymentModal();
-    if (typeof window.dashShowPanel === 'function') window.dashShowPanel('panel-credentials');
-    setTimeout(() => {
-      if (typeof window.nameCardEdit === 'function') window.nameCardEdit();
-      const card = document.getElementById('name-card');
-      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }, 420);
   };
 
   // Credentials tab, eligible but unpaid: a compact claim card that opens the checkout.
@@ -2597,7 +2584,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <label class="urgent-option"><input type="radio" name="urgent-request-type" value="portfolio"> Portfolio</label>
               <label class="urgent-option"><input type="radio" name="urgent-request-type" value="all"> All three</label>
             </div>
-            <textarea id="urgent-request-note" class="dash-input" placeholder="Optional note for the admin team..." rows="3"></textarea>
+            <textarea id="urgent-request-note" data-lenis-prevent class="dash-input" placeholder="Optional note for the admin team..." rows="3"></textarea>
             <button id="urgent-request-submit-btn" class="cert-btn cert-btn-primary" onclick="window.submitUrgentRequest()">
               Request Priority Processing
             </button>

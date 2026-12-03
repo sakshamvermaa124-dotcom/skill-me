@@ -2207,7 +2207,7 @@ main.dash-page:focus { outline: none; }
 .payment-modal-card.checkout-card { max-width: 480px; padding: 0; text-align: left; overflow-x: hidden; }
 .checkout-card .payment-modal-close { top: 12px; right: 12px; }
 
-.checkout-hero { padding: 32px 28px 16px; background: var(--surface-sunken); border-bottom: 1px solid var(--border); }
+.checkout-hero { padding: 32px 28px 28px; background: var(--surface-sunken); border-bottom: 1px solid var(--border); }
 .cert-preview {
   max-width: 340px; margin: 0 auto; padding: 18px 20px 14px;
   border-radius: 10px; border: 1px solid #e7e5e4;
@@ -2231,8 +2231,6 @@ main.dash-page:focus { outline: none; }
   margin-top: 12px; padding-top: 8px; border-top: 1px dashed #e7e5e4;
   font: 500 0.62rem/1.2 var(--font-mono); color: #a8a29e;
 }
-.checkout-name-check { margin-top: 14px; text-align: center; font-size: 0.78rem; color: var(--text-muted); }
-.checkout-name-check .link-btn { padding: 2px; font-size: 0.78rem; }
 
 .checkout-main { padding: 22px 28px 4px; }
 .checkout-eyebrow { font-size: 0.8rem; font-weight: 500; color: var(--text-muted); }
@@ -2266,7 +2264,7 @@ main.dash-page:focus { outline: none; }
 .checkout-legal a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 
 @media (max-width: 520px) {
-  .checkout-hero { padding: 54px 18px 14px; }
+  .checkout-hero { padding: 54px 18px 22px; }
   .checkout-main { padding: 18px 18px 4px; }
   .checkout-footer { padding: 12px 18px 10px; }
   .checkout-after { padding: 0 18px 16px; }
