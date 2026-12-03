@@ -14,6 +14,7 @@ node_modules/
 .pytest_cache/
 
 # Repo/agent config
+CLAUDE.md
 .agents/
 .claude/
 .github/
