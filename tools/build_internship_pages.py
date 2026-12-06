@@ -34,6 +34,8 @@ GUIDE_DIR = os.path.join(ROOT, 'guides')
 CURRICULUM = os.path.join(ROOT, 'backend', 'services', 'curriculum.json')
 
 STIPEND = 'up to $100 a month'
+# Appended to every track's meta description: "stipend" searches had ~100 impressions and almost no clicks (GSC, Dec 2026).
+STIPEND_META = ' Top performers earn up to $100/mo.'
 # Same terms as the offer letter and the stipend emails.
 STIPEND_TERMS = ('8–10 interns are picked each month from those who complete the internship and hold an issued '
                  'certificate. It is not paid to every intern.')
@@ -69,8 +71,8 @@ TRACKS = [
 # and adds FAQ entries that use the searcher's exact wording. {hours} is filled in per track; every answer ends with the stipend line.
 SEO = {
     'cloud-aws': dict(
-        title='AWS Internship (Remote, 4 Weeks) for Students | SkillMe',
-        description='Remote AWS internship, open worldwide. Build a serverless project on S3, Lambda, API Gateway and DynamoDB in 4 reviewed weekly milestones.',
+        title='AWS Internship for Students, Remote Worldwide | SkillMe',
+        description='Remote AWS internship for students, open worldwide. Build a serverless app on S3, Lambda, API Gateway and DynamoDB.',
         h1='AWS internship: remote, hands-on cloud projects',
         answer="SkillMe's AWS internship is a 4-week remote cloud internship, open worldwide. You build a real serverless "
                'project on AWS with S3, Lambda, API Gateway and DynamoDB, one reviewed milestone a week, about {hours} '
@@ -106,7 +108,7 @@ SEO = {
     ),
     'devops': dict(
         title='DevOps Internship Remote, Open Worldwide (4 Weeks) | SkillMe',
-        description='Remote DevOps internship, open worldwide. Docker, Compose, GitHub Actions CI/CD and deployment in 4 reviewed weekly milestones.',
+        description='Remote DevOps internship, open worldwide. Docker, GitHub Actions CI/CD and deployment in 4 reviewed weeks.',
         h1='DevOps internship, remote and open worldwide',
         answer="SkillMe's DevOps internship is remote and open worldwide: 4 weeks, one reviewed milestone a week, about "
                '{hours} hours each. You containerise an app with Docker, add automated tests and CI/CD with GitHub '
@@ -120,9 +122,8 @@ SEO = {
              'cover an Nginx gateway with Terraform, or a scheduled uptime monitor with a public status page.'),
         ]),
     'software-engineering': dict(
-        title='SDE Internship (Remote, 4 Weeks) | Software Engineering | SkillMe',
-        description='Remote SDE internship, open worldwide. Build a tested backend service with a REST API, caching '
-                    'and CI in 4 reviewed weekly milestones.',
+        title='SDE Internship, Remote Worldwide (4 Weeks) | SkillMe',
+        description='Remote SDE internship, open worldwide. Build a tested backend service with a REST API, caching and CI.',
         h1='SDE internship: remote software engineering in 4 weeks',
         answer="SkillMe's SDE internship is a 4-week remote software engineering internship, open worldwide. You "
                'build ShelfSpace, a layered backend service with data structures, a REST API, caching, tests and CI, '
@@ -138,8 +139,8 @@ SEO = {
              'ranking, an LRU cache and set-based deduplication, so it strengthens your DSA as you build.'),
         ]),
     'software-testing-qa': dict(
-        title='QA Internship Remote: Software Testing (4 Weeks) | SkillMe',
-        description='Remote QA internship, open worldwide. Write a test plan and real bug reports, then automate UI and API tests in CI. 4 reviewed weeks.',
+        title='QA Internship, Remote Worldwide: Software Testing | SkillMe',
+        description='Remote QA internship, open worldwide. Test plans and bug reports, then UI and API test automation in CI.',
         h1='QA internship, remote: software testing and automation',
         answer="SkillMe's QA internship is remote and open worldwide. Over 4 weeks you test a real public web app: a "
                'test plan, real bug reports, an automated UI test suite and an API test suite running in CI, one '
@@ -152,9 +153,8 @@ SEO = {
              'build an automated UI test suite. Week 4: add an API test suite, a coverage report and CI.'),
         ]),
     'java-spring-boot': dict(
-        title='Java Internship with Spring Boot (Remote, 4 Weeks) | SkillMe',
-        description='Remote Java internship, open worldwide. Core Java first, then Spring Boot: build a REST API with '
-                    'H2, tests and API docs in 4 reviewed weekly milestones.',
+        title='Java Internship with Spring Boot, Remote Worldwide | SkillMe',
+        description='Remote Java internship, open worldwide. Core Java first, then a Spring Boot REST API with tests and docs.',
         h1='Java internship with Spring Boot, remote',
         answer="SkillMe's Java internship is a 4-week remote internship, open worldwide. Weeks 1 and 2 are core Java: "
                'classes, collections and file storage in a console app. Weeks 3 and 4 turn it into a Spring Boot REST '
@@ -171,7 +171,7 @@ SEO = {
         ]),
     'ai-engineer': dict(
         title='AI Engineer Internship, Remote Worldwide (4 Weeks) | SkillMe',
-        description='Remote AI engineer internship, open worldwide. Build an LLM agent with tool calling, RAG, evals and guardrails in 4 reviewed weeks.',
+        description='Remote AI engineer internship, open worldwide. Build an LLM agent with tool calling, RAG, evals and guardrails.',
         h1='AI engineer internship, remote and open worldwide',
         answer="SkillMe's AI engineer internship is remote and open worldwide: 4 weeks, one reviewed milestone a week. "
                'You build TicketPilot, a support-ticket agent that calls tools, answers from policy documents with RAG, '
@@ -185,7 +185,7 @@ SEO = {
         ]),
     'cybersecurity': dict(
         title='Remote Cybersecurity Internship, Open Worldwide | SkillMe',
-        description='Remote cybersecurity internship, open worldwide. Build a Python security tool, such as a breach checker or log detector, in 4 reviewed weeks.',
+        description='Remote cybersecurity internship, open worldwide. Build a Python security tool in 4 reviewed weekly milestones.',
         h1='Remote cybersecurity internship, open worldwide',
         answer="SkillMe's cybersecurity internship is remote and open worldwide: 4 weeks, one reviewed milestone a week, "
                'about {hours} hours each. You build a Python security tool: a password breach checker, a brute-force '
@@ -197,8 +197,8 @@ SEO = {
              'Top performers earn a stipend of {stipend}. ' + STIPEND_TERMS),
         ]),
     'ai-product-management': dict(
-        title='AI Product Management Internship (Remote) | SkillMe',
-        description='Remote AI product management internship: write a PRD and eval spec, build a prototype and a launch plan in 4 reviewed weeks. Open worldwide.',
+        title='AI Product Management Internship, Remote Worldwide | SkillMe',
+        description='Remote AI product management internship, open worldwide. PRD, eval spec, prototype and launch plan.',
         h1='AI product management internship, remote',
         answer="SkillMe's AI product management internship is a 4-week remote product management internship, open "
                'worldwide. You take an AI feature from problem framing and competitive analysis to a PRD, an eval spec, '
@@ -212,7 +212,7 @@ SEO = {
         ]),
     'data-science': dict(
         title='Remote Data Science Internship, Top-Performer Stipend | SkillMe',
-        description='Remote data science internship, open worldwide. Clean real data with Pandas, train a scikit-learn model, ship a Streamlit dashboard.',
+        description='Remote data science internship, open worldwide. Pandas, scikit-learn and a Streamlit dashboard on real data.',
         h1='Remote data science internship with a top-performer stipend',
         answer="SkillMe's data science internship is remote and open worldwide: 4 weeks, one reviewed milestone a week. "
                'You explore a real dataset with Pandas, engineer features, train a scikit-learn model and ship a '
@@ -224,8 +224,8 @@ SEO = {
              'Yes. It is a remote data science internship open to students in any country, at about {hours} hours a week.'),
         ]),
     'cpp-dsa': dict(
-        title='DSA Internship in C++ (Remote, 4 Weeks) | SkillMe',
-        description='Remote DSA internship in C++, open worldwide. Implement data structures, sorting, recursion and indexing in a real project. 4 reviewed weeks.',
+        title='DSA Internship in C++, Remote Worldwide | SkillMe',
+        description='Remote DSA internship in C++, open worldwide. Implement data structures, sorting and recursion in a real project.',
         h1='DSA internship in C++, remote',
         answer="SkillMe's DSA internship is a 4-week remote C++ internship, open worldwide. Instead of isolated "
                'puzzles, you build a C++ command-line project and implement the data structures, sorting, recursion and '
@@ -239,8 +239,8 @@ SEO = {
              'Yes. All work is in modern C++ (C++20) with the STL.'),
         ]),
     'nodejs-backend': dict(
-        title='Node.js Internship: Remote Backend (4 Weeks) | SkillMe',
-        description='Remote Node.js backend internship, open worldwide. Build a REST API with Express, SQLite and JWT login in 4 reviewed weekly milestones.',
+        title='Node.js Internship, Remote Worldwide (Backend) | SkillMe',
+        description='Remote Node.js backend internship, open worldwide. Build a REST API with Express, SQLite and JWT login.',
         h1='Node.js internship: remote backend development',
         answer="SkillMe's Node.js internship is a 4-week remote backend internship, open worldwide. You build a REST "
                'API with Express, add validation and middleware, store data in SQLite and secure it with JWT login, one '
@@ -257,8 +257,8 @@ SEO = {
              'strong focus on data structures and testing.'),
         ]),
     'sql-databases': dict(
-        title='SQL Internship Remote: Databases (4 Weeks) | SkillMe',
-        description='Remote SQL internship, open worldwide. Design a database, then write JOINs, CTEs, views and indexes on real data in 4 reviewed weeks.',
+        title='SQL Internship, Remote Worldwide: Databases | SkillMe',
+        description='Remote SQL internship, open worldwide. Design a database, then write JOINs, CTEs, views and indexes on real data.',
         h1='SQL internship, remote: database design and queries',
         answer="SkillMe's SQL internship is remote and open worldwide: 4 weeks, one reviewed milestone a week. You "
                'design a database, load real data, and write JOINs, CTEs, views and indexes to answer real questions.',
@@ -271,7 +271,7 @@ SEO = {
         ]),
     'forward-deployed-engineer': dict(
         title='Forward Deployed Engineer Internship (Remote) | SkillMe',
-        description='Remote forward deployed engineer internship. Wrap a real third-party API into a client tool and hand it off with a runbook. 4 reviewed weeks.',
+        description='Remote forward deployed engineer internship, open worldwide. Turn a real API into a client tool and hand it off.',
         h1='Forward deployed engineer internship, remote',
         answer='A forward deployed engineer builds software directly for a client: integrating APIs, configuring tools '
                "and supporting the handoff. SkillMe's 4-week remote forward deployed engineer internship, open "
@@ -287,7 +287,7 @@ SEO = {
         ]),
     'full-stack-web-development': dict(
         title='Web Development Internship, Full Stack (Remote) | SkillMe',
-        description='Remote full stack web development internship, open worldwide. Build and deploy a real site with HTML, CSS, JavaScript and a live API.',
+        description='Remote web development internship, open worldwide. Build and deploy a site with HTML, CSS, JavaScript and an API.',
         h1='Web development internship: remote, full stack',
         answer="SkillMe's web development internship is a 4-week remote full stack internship, open worldwide. You build "
                'a real website with HTML, CSS and JavaScript, connect live data from an API, and put it on the internet, '
@@ -304,8 +304,8 @@ SEO = {
              'quiz checks; no prior internship is needed.'),
         ]),
     'python': dict(
-        title='Python Internship, Remote for Students (4 Weeks) | SkillMe',
-        description='Remote Python internship for students and freshers, open worldwide. Build a Python tool with classes, SQLite, a web app and tests.',
+        title='Python Internship, Remote Worldwide for Students | SkillMe',
+        description='Remote Python internship for students and freshers, open worldwide. Build a tool with SQLite, a web app and tests.',
         h1='Python internship, remote for students and freshers',
         answer="SkillMe's Python internship is a 4-week remote internship for students and freshers, open worldwide. "
                'You build a real Python tool step by step: reading data, classes and modules, saving to SQLite, then '
@@ -320,8 +320,8 @@ SEO = {
              'monitor) or QuizCraft (a flashcard and quiz app that ends as a Flask web app).'),
         ]),
     'react-frontend': dict(
-        title='React Internship: Remote Frontend (4 Weeks) | SkillMe',
-        description='Remote React frontend internship, open worldwide. Build a React app with components, state, routing, live API data and Context.',
+        title='React Internship, Remote Worldwide (Frontend) | SkillMe',
+        description='Remote React internship, open worldwide. Build a React app with components, state, routing and live API data.',
         h1='React internship: remote frontend development',
         answer="SkillMe's React internship is a 4-week remote frontend internship, open worldwide. You build a real "
                'React app with components, state, routing, live API data and Context, one reviewed milestone a week, '
@@ -334,8 +334,8 @@ SEO = {
              'TVMaze API, or a recipe finder and meal planner using TheMealDB.'),
         ]),
     'generative-ai': dict(
-        title='Generative AI Internship, Remote (4 Weeks) | SkillMe',
-        description='Remote generative AI internship, open worldwide. Build an LLM app with prompt templates, retrieval over your documents and guardrails.',
+        title='Generative AI Internship, Remote Worldwide | SkillMe',
+        description='Remote generative AI internship, open worldwide. Build an LLM app with retrieval over your documents and guardrails.',
         h1='Generative AI internship, remote and open worldwide',
         answer="SkillMe's generative AI internship is remote and open worldwide: 4 weeks, one reviewed milestone a week. "
                'You make your first LLM API call, add prompt templates and memory, answer questions from your own '
@@ -350,7 +350,7 @@ SEO = {
         ]),
     'machine-learning': dict(
         title='Machine Learning Internship, Remote Worldwide | SkillMe',
-        description='Remote machine learning internship, open worldwide. Train and compare scikit-learn models, avoid overfitting, and ship an ML web app.',
+        description='Remote machine learning internship, open worldwide. Train and compare scikit-learn models, then ship an ML web app.',
         h1='Machine learning internship, remote and open worldwide',
         answer="SkillMe's machine learning internship is remote and open worldwide: 4 weeks, one reviewed milestone a "
                'week. You train a first model with scikit-learn, compare models and evaluate them honestly, then ship '
@@ -364,8 +364,8 @@ SEO = {
              'predictor, each ending as a web app built with Gradio or Streamlit.'),
         ]),
     'flutter-app-development': dict(
-        title='Flutter Internship: App Development, Remote | SkillMe',
-        description='Remote Flutter app development internship, open worldwide. Build a mobile app with widgets, navigation, local storage and Provider.',
+        title='Flutter Internship, Remote Worldwide (Mobile Apps) | SkillMe',
+        description='Remote Flutter internship, open worldwide. Build a mobile app with widgets, navigation, local storage and Provider.',
         h1='Flutter internship: remote mobile app development',
         answer="SkillMe's Flutter internship is a 4-week remote app development internship, open worldwide. You build "
                'a real mobile app in Dart and Flutter with widgets, forms, navigation, local storage and Provider, and '
@@ -379,8 +379,8 @@ SEO = {
              'RecipeRadar (a recipe finder using a free public API).'),
         ]),
     'ui-ux-design': dict(
-        title='UI/UX Design Internship, Remote (4 Weeks) | SkillMe',
-        description='Remote UI/UX design internship, open worldwide. User research, wireframes, a Figma design system, usability tests and a case study.',
+        title='UI/UX Design Internship, Remote Worldwide | SkillMe',
+        description='Remote UI/UX design internship, open worldwide. User research, wireframes, Figma, usability tests and a case study.',
         h1='UI/UX design internship, remote and open worldwide',
         answer="SkillMe's UI/UX design internship is remote and open worldwide: 4 weeks, one reviewed milestone a week. "
                'You run user research, sketch wireframes, design a high-fidelity UI with a mini design system in Figma, '
@@ -792,7 +792,8 @@ def render_track(t, projects, all_tracks):
             f'of {STIPEND}, and your work is reviewed by engineers who work at {REVIEWERS}.')
     seo = SEO.get(slug)
     if seo:
-        title, description, h1 = seo['title'], seo['description'], seo['h1']
+        title, description, h1 = seo['title'], seo['description'] + STIPEND_META, seo['h1']
+        assert len(description) <= 155, f'{slug}: meta description is {len(description)} chars (max 155)'
         lead = esc(fill(seo['answer'], t, projects) + f' Top performers earn a stipend of {STIPEND}.')
     faq = track_faq(t, projects)
     notice = (f'\n        <p class="ip-notice" role="note">{seo["notice"]}</p>'
@@ -1074,8 +1075,36 @@ def render_hub(tracks, curriculum):
     title = 'Remote Internships with Stipend for Top Performers | SkillMe'
     description = (f'{len(tracks)} remote internships for students worldwide, from AI to AWS. 4 weeks, one reviewed '
                    f'milestone a week, and a stipend of {STIPEND} for top performers.')
+    # Questions in the wording people search with (GSC, Dec 2026: "remote internship with stipend",
+    # "online internships for college students with stipend", and clicks from Nigeria, Pakistan, Nepal and beyond).
+    faq = [
+        ('Are these remote internships with stipend?',
+         f'Yes, for top performers: they earn a stipend of {STIPEND}. {STIPEND_TERMS} Every selected intern '
+         'gets an offer letter, reviewed weekly milestones and a public portfolio.'),
+        ('Are these online internships for college students?',
+         'Yes. Every internship is fully online, so you can do it alongside college. It is open to college students, '
+         'freshers and recent graduates, and you need no prior internship.'),
+        ('Can international students apply, or only students in India?',
+         'Students from any country can apply. Everything happens online and in English: you build each milestone, '
+         'share it as a LinkedIn post and submit the link, wherever you live.'),
+        ('How long are the internships, and how much time do they take?',
+         'Each internship lasts 4 weeks, with one project milestone a week. You work at your own pace within those '
+         '4 weeks, and each internship page shows its expected hours per week.'),
+        ('How do I apply for a SkillMe internship?',
+         'Choose an internship above and take its 5-minute screening quiz. A person reads every application, and '
+         'shortlisted applicants hear back within 48 hours with an offer letter.'),
+        ('Can I do more than one internship?',
+         'Yes. Each internship is independent, with its own project, timeline and certificate, so you can do two or '
+         'more to build a broader portfolio.'),
+    ]
     graph = [
         breadcrumbs(('SkillMe', SITE + '/'), ('Internships', canonical)),
+        {
+            '@type': 'FAQPage',
+            '@id': canonical + '#faq',
+            'mainEntity': [{'@type': 'Question', 'name': q, 'acceptedAnswer': {'@type': 'Answer', 'text': a}}
+                           for q, a in faq],
+        },
         {
             '@type': 'ItemList',
             '@id': canonical + '#list',
@@ -1106,7 +1135,7 @@ def render_hub(tracks, curriculum):
       <div class="container">
         <nav class="ip-crumbs" aria-label="Breadcrumb"><a href="/">SkillMe</a><span aria-hidden="true">/</span><span aria-current="page">Internships</span></nav>
         <span class="eyebrow">{len(tracks)} internships · 4 weeks each · open worldwide</span>
-        <h1 class="h1 ip-title">Choose your internship and apply</h1>
+        <h1 class="h1 ip-title">Remote internships with a stipend, open worldwide</h1>
         <p class="lead ip-lead">Remote internships with a stipend of {STIPEND} for top performers. Pick one below, take a 5-minute quiz, and a person reads your application.</p>
         <ol class="ih-steps" role="list">
           <li><span class="ih-step-n mono">1</span><span><strong>Choose an internship</strong>Each one has its own real project</span></li>
@@ -1165,7 +1194,23 @@ def render_hub(tracks, curriculum):
         <p class="ip-note">Reviewers take part in a personal capacity. Company names belong to their owners and do not imply a partnership or endorsement.</p>
       </div>
     </section>
-""" + HUB_GUIDES + TRUST + """  </main>
+""" + HUB_GUIDES)
+    p.append("""
+    <section class="section section-soft ip-section" aria-labelledby="faq-title">
+      <div class="container ip-narrow">
+        <h2 class="h2" id="faq-title">Remote internships: questions and answers</h2>
+        <div class="accordion ip-faq">""")
+    for i, (q, a) in enumerate(faq):
+        p.append(f"""
+          <details{' open' if i == 0 else ''}>
+            <summary>{esc(q)}</summary>
+            <div class="acc-body"><p>{esc(a)}</p></div>
+          </details>""")
+    p.append("""
+        </div>
+      </div>
+    </section>
+""" + TRUST + """  </main>
 """ + HUB_SCRIPT)
     p.append(FOOTER)
     return ''.join(p)

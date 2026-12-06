@@ -16,9 +16,9 @@ GUIDES = [
         track='cloud-aws',  # the internship page this guide supports and links to
         published='2026-11-28',
         updated='2026-11-28',
-        title='How to Get an AWS Internship in 2026: Students\' Guide | SkillMe',
-        description='How students get an AWS internship in 2026: the skills to learn, 3 projects to build, '
-                    'certifications, where to apply and interview questions.',
+        title='AWS Internship 2026: How to Get One as a Student | SkillMe',
+        description='Where to apply for an AWS internship in 2026: Amazon, AWS partners and remote internships open '
+                    'worldwide, plus the skills and projects you need.',
         h1='How to get an AWS internship in 2026: a students\' guide',
         answer='To get an AWS internship, learn the core AWS services (IAM, S3, Lambda, API Gateway, DynamoDB, '
                'EC2), build two or three small projects that run on AWS and post them publicly, add an entry-level '
@@ -168,7 +168,7 @@ GUIDES = [
         track='data-science',
         published='2026-11-28',
         updated='2026-11-28',
-        title='How to Get a Data Science Internship (2026 Guide) | SkillMe',
+        title='Data Science Internship 2026: How to Land One | SkillMe',
         description='How students get a data science internship in 2026: skills to learn, 3 portfolio projects, '
                     'where to apply, interview questions and mistakes to avoid.',
         h1='How to get a data science internship in 2026: a students\' guide',
@@ -303,7 +303,7 @@ GUIDES = [
         track='devops',
         published='2026-11-28',
         updated='2026-11-28',
-        title='How to Get a DevOps Internship (2026 Students\' Guide) | SkillMe',
+        title='DevOps Internship 2026: How to Get One as a Student | SkillMe',
         description='How students get a DevOps internship in 2026: Linux, Git, Docker and CI/CD skills, 3 projects '
                     'to build, where to apply and interview questions.',
         h1='How to get a DevOps internship in 2026: a students\' guide',
@@ -566,7 +566,7 @@ GUIDES = [
         track='software-testing-qa',
         published='2026-11-28',
         updated='2026-11-28',
-        title='How to Get a QA Internship in 2026 (Testing Guide) | SkillMe',
+        title='QA Internship 2026: How to Get One (Testing Guide) | SkillMe',
         description='How students get a QA or software testing internship: test design, bug reports, Playwright or '
                     'Selenium, API testing, projects and interview questions.',
         h1='How to get a QA internship in 2026: a software testing guide',

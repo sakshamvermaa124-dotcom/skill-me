@@ -42,7 +42,7 @@ Each track has its own page with the weekly milestones, the project built, and a
 
 ### Guides
 
-- [How to get an AWS internship in 2026: a students' guide](https://www.skill-me-intern.in/guides/how-to-get-an-aws-internship): How students get an AWS internship in 2026: the skills to learn, 3 projects to build, certifications, where to apply and interview questions.
+- [How to get an AWS internship in 2026: a students' guide](https://www.skill-me-intern.in/guides/how-to-get-an-aws-internship): Where to apply for an AWS internship in 2026: Amazon, AWS partners and remote internships open worldwide, plus the skills and projects you need.
 - [How to get a data science internship in 2026: a students' guide](https://www.skill-me-intern.in/guides/how-to-get-a-data-science-internship): How students get a data science internship in 2026: skills to learn, 3 portfolio projects, where to apply, interview questions and mistakes to avoid.
 - [How to get a DevOps internship in 2026: a students' guide](https://www.skill-me-intern.in/guides/how-to-get-a-devops-internship): How students get a DevOps internship in 2026: Linux, Git, Docker and CI/CD skills, 3 projects to build, where to apply and interview questions.
 - [What is an SDE internship, and how do you get one?](https://www.skill-me-intern.in/guides/what-is-an-sde-internship): What an SDE internship is, what SDE interns do, the skills and DSA you need, projects to build, how to apply and how interviews work.
