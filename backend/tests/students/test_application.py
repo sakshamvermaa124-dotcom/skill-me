@@ -56,7 +56,7 @@ class TestApplicationHappyPath:
 
     async def test_apply_minimal_required_fields(self, client):
         """Application with only required fields should succeed."""
-        r = await client.post("/api/students/apply", json={
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "Bob",
             "last_name": "Smith",
             "email": "bob@example.com",
@@ -80,7 +80,7 @@ class TestApplicationDuplicatePrevention:
     async def test_duplicate_email_case_insensitive(self, client):
         """Duplicate check should be case-insensitive on email."""
         await client.post("/api/students/apply", json=VALID_APPLICATION)
-        r2 = await client.post("/api/students/apply", json={
+        r2 = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             **VALID_APPLICATION,
             "email": "ALICE@EXAMPLE.COM",
         })
@@ -131,7 +131,7 @@ class TestApplicationValidation:
         assert r.status_code == 422
 
     async def test_empty_json_body(self, client):
-        r = await client.post("/api/students/apply", json={})
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", })
         assert r.status_code == 422
 
     async def test_no_body(self, client):

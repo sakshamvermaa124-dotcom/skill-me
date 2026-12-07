@@ -34,3 +34,20 @@ class TestSelfReportedSource:
         assert r.status_code in (200, 201), r.text
         row = await test_db.fetch_one("SELECT referral_source FROM students WHERE email = ?", (body["email"],))
         assert row["referral_source"] == "Other: my professor"
+
+    @pytest.mark.parametrize("bad", [None, "", "   "])
+    async def test_answer_is_compulsory(self, client, bad):
+        from tests.students.test_application import VALID_APPLICATION
+        body = {k: v for k, v in VALID_APPLICATION.items() if k != "referral_source"}
+        if bad is not None:
+            body["referral_source"] = bad
+        r = await client.post("/api/students/apply", json=body)
+        assert r.status_code == 422, r.text
+        assert "referral_source" in r.text
+
+    @pytest.mark.parametrize("answer", ["LinkedIn", "Friend/College group", "Web search", "Unstop", "Indeed",
+                                        "Other: my professor", "Google Search"])  # last one: an older cached form
+    async def test_every_form_option_is_accepted(self, client, answer):
+        from tests.students.test_application import VALID_APPLICATION
+        r = await client.post("/api/students/apply", json={**VALID_APPLICATION, "referral_source": answer})
+        assert r.status_code in (200, 201), r.text

@@ -65,7 +65,9 @@ class ApplicationRequest(BaseModel):
     year_of_study: str | None = Field(None, max_length=50)
     domain: str = Field(..., description="Preferred domain")
     motivation: str | None = Field(None, max_length=1000)
-    referral_source: str | None = Field(None, max_length=100)
+    # "Where did you first hear about SkillMe?" is compulsory (blank or whitespace is rejected).
+    # Any text is accepted, not only today's options, so older cached forms keep working.
+    referral_source: str = Field(..., max_length=100, pattern=r"\S")
     quiz_score: int | None = Field(None, ge=0, le=100)
     quiz_total: int | None = Field(None, ge=1, le=100)
     attribution: Attribution | None = None
@@ -238,7 +240,7 @@ async def apply(req: ApplicationRequest, background_tasks: BackgroundTasks):
                     req.year_of_study,
                     req.domain,
                     req.motivation,
-                    req.referral_source,
+                    req.referral_source.strip(),
                     req.quiz_score,
                     req.quiz_total,
                     *attr_values,

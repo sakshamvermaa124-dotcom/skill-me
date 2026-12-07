@@ -8,7 +8,7 @@ import pytest
 class TestSpecialCharactersInNames:
     async def test_apply_unicode_name(self, client):
         """Unicode characters in names should be accepted."""
-        r = await client.post("/api/students/apply", json={
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "Aarav",
             "last_name": "Müller-López",
             "email": "aarav@example.com",
@@ -18,7 +18,7 @@ class TestSpecialCharactersInNames:
         assert r.json()["status"] == "applied"
 
     async def test_apply_name_with_apostrophe(self, client):
-        r = await client.post("/api/students/apply", json={
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "O'Brien",
             "last_name": "Mc'Donald",
             "email": "obrien@example.com",
@@ -27,7 +27,7 @@ class TestSpecialCharactersInNames:
         assert r.status_code == 200
 
     async def test_apply_name_with_spaces(self, client):
-        r = await client.post("/api/students/apply", json={
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "Mary Jane",
             "last_name": "Watson Smith",
             "email": "maryjane@example.com",
@@ -40,7 +40,7 @@ class TestSpecialCharactersInNames:
 class TestBoundaryValues:
     async def test_apply_minimum_length_first_name(self, client):
         """Single character first name should be accepted (min_length=1)."""
-        r = await client.post("/api/students/apply", json={
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "A",
             "last_name": "B",
             "email": "ab@example.com",
@@ -50,7 +50,7 @@ class TestBoundaryValues:
 
     async def test_apply_exactly_max_length_motivation(self, client):
         """Motivation at exactly 1000 chars should be accepted."""
-        r = await client.post("/api/students/apply", json={
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "Test",
             "last_name": "User",
             "email": "boundary@example.com",
@@ -82,7 +82,7 @@ class TestSQLInjectionPrevention:
 
     async def test_sql_injection_in_apply_email(self, client):
         """SQL injection in apply body should not compromise DB."""
-        r = await client.post("/api/students/apply", json={
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "Test",
             "last_name": "User",
             "email": "'; DROP TABLE students; --@example.com",

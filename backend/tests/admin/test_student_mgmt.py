@@ -238,7 +238,7 @@ class TestDeleteStudent:
         assert status_res.status_code == 404
 
         # Verify user can re-apply fresh
-        apply_res = await client.post("/api/students/apply", json={
+        apply_res = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "New",
             "last_name": "User",
             "email": test_student["email"],

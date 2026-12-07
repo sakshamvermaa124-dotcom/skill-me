@@ -170,7 +170,7 @@ class TestNonCodingShowcase:
 @pytest.mark.edge
 class TestLinkedInCaption:
     async def _caption(self, client, admin_headers, domain):
-        r = await client.post("/api/students/apply", json={
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "Cap", "last_name": "Test", "email": f"cap-{domain}@example.com", "domain": domain,
         })
         sid = r.json()["student_id"]

@@ -8,7 +8,7 @@ import pytest
 from services.countries import COUNTRIES, country_from_college, country_from_phone, infer_country, normalize_iso
 from tests.conftest import test_db
 
-BASE = {
+BASE = {"referral_source": "LinkedIn", 
     "first_name": "Ada",
     "last_name": "Obi",
     "email": "ada@example.com",

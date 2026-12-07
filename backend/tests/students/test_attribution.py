@@ -6,7 +6,7 @@ import pytest
 
 from tests.conftest import auth_headers, seed_student, seed_batch, seed_enrollment, test_db
 
-BASE = {"first_name": "Asha", "last_name": "Rao", "email": "asha@x.com", "domain": "python"}
+BASE = {"referral_source": "LinkedIn", "first_name": "Asha", "last_name": "Rao", "email": "asha@x.com", "domain": "python"}
 ATTR = {
     "utm_source": "linkedin", "utm_medium": "social", "utm_campaign": "nov-push", "utm_content": "post-3",
     "referral_code": "skm-abc123", "landing_page": "/p/python?utm_source=linkedin",

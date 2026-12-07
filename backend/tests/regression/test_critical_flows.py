@@ -20,7 +20,7 @@ class TestStudentApplicationLifecycle:
 
     async def test_apply_then_check_status(self, client):
         """Student can apply and then check their own status."""
-        r = await client.post("/api/students/apply", json={
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "Regression",
             "last_name": "Test",
             "email": "regression@example.com",
@@ -35,7 +35,7 @@ class TestStudentApplicationLifecycle:
 
     async def test_apply_then_admin_shortlist(self, client, admin_headers):
         """Admin can shortlist a student who applied."""
-        r = await client.post("/api/students/apply", json={
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "Reg",
             "last_name": "User",
             "email": "reguser@example.com",
@@ -59,7 +59,7 @@ class TestStudentApplicationLifecycle:
         Full flow: apply → create batch → enroll → check progress.
         """
         # 1. Apply
-        r = await client.post("/api/students/apply", json={
+        r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", 
             "first_name": "Full",
             "last_name": "Flow",
             "email": "fullflow@example.com",
@@ -189,6 +189,7 @@ class TestDuplicatePrevention:
             "last_name": "Test",
             "email": "dup@example.com",
             "domain": "web-dev",
+            "referral_source": "LinkedIn",
         }
         r1 = await client.post("/api/students/apply", json=payload)
         r2 = await client.post("/api/students/apply", json=payload)

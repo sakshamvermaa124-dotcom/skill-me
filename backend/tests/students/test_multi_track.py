@@ -4,7 +4,7 @@ Student Tests — several applications per email (one per track).
 import pytest
 from tests.conftest import test_db, seed_student, seed_batch, seed_enrollment, seed_otp, auth_headers
 
-APP = {
+APP = {"referral_source": "LinkedIn", 
     "first_name": "Multi",
     "last_name": "Track",
     "email": "multi@example.com",

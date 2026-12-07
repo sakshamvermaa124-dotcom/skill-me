@@ -289,6 +289,29 @@
     .form-error::before { content: '!'; flex-shrink: 0; width: 15px; height: 15px; display: inline-grid; place-items: center; border-radius: 50%; background: var(--danger); color: var(--surface); font-family: var(--font-mono); font-size: 0.66rem; font-weight: 700; }
     .form-error.visible { display: flex; }
     .input.error, .select.error, .textarea.error { border-color: var(--danger); box-shadow: 0 0 0 4px var(--danger-wash); }
+    /* "Where did you first hear about SkillMe?" — tappable options, one write-in */
+    .heard { border: 0; margin: 0; padding: 0; min-width: 0; }
+    .heard legend { padding: 0; margin-bottom: 2px; }
+    .heard-note { margin: 0 0 6px; font-size: 0.8rem; line-height: 1.5; color: var(--text-3); max-width: 60ch; }
+    .heard-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 560px) { .heard-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .heard-opt { position: relative; display: flex; align-items: center; min-height: 46px; padding: 10px 12px 10px 38px;
+      border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); cursor: pointer;
+      font-size: 0.86rem; font-weight: 500; color: var(--text-2); line-height: 1.3;
+      transition: border-color 0.15s, background-color 0.15s, color 0.15s, box-shadow 0.15s; }
+    .heard-opt:hover { border-color: var(--text-3); color: var(--text); }
+    .heard-opt input { position: absolute; opacity: 0; pointer-events: none; }
+    .heard-opt::before { content: ''; position: absolute; left: 13px; top: 50%; width: 16px; height: 16px; margin-top: -8px;
+      border-radius: 50%; border: 1.5px solid var(--line-strong); background: var(--surface); transition: border 0.15s, background 0.15s; }
+    .heard-opt:has(input:checked) { border-color: var(--primary); background: var(--primary-wash); color: var(--text); font-weight: 600; }
+    .heard-opt:has(input:checked)::before { border: 5px solid var(--primary); }
+    .heard-opt:has(input:focus-visible) { box-shadow: 0 0 0 4px var(--ring, var(--primary-wash)); }
+    .heard.error .heard-opt { border-color: var(--danger-line, var(--danger)); }
+    .heard-other { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; animation: heardIn 0.2s var(--ease); }
+    .heard-other[hidden] { display: none; }
+    .heard > .form-error { margin-top: 6px; }
+    @keyframes heardIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { .heard-other { animation: none; } }
     .count-row { display: flex; justify-content: space-between; gap: 12px; }
     .char-count { font-family: var(--font-mono); font-size: 0.74rem; color: var(--text-3); white-space: nowrap; }
     .char-count.is-over { color: var(--danger); }
@@ -627,38 +650,26 @@
                     <div class="form-error" id="motivation-error">Please write at least 50 characters about why you want to join</div>
                   </div>
 
-                  <div class="field form-group">
-                    <label class="label" for="referral">How did you hear about us? <span class="req" aria-hidden="true">*</span></label>
-                    <select class="select form-select" id="referral" name="referral" required aria-describedby="referral-error">
-                      <option value="" disabled selected>Select one</option>
-                      <optgroup label="Search &amp; social">
-                        <option value="Google Search">Google Search</option>
-                        <option value="ChatGPT/AI">ChatGPT / AI assistant</option>
-                        <option value="LinkedIn">LinkedIn</option>
-                        <option value="Instagram">Instagram</option>
-                        <option value="YouTube">YouTube</option>
-                      </optgroup>
-                      <optgroup label="Job &amp; internship sites">
-                        <option value="Unstop">Unstop</option>
-                        <option value="Internshala">Internshala</option>
-                        <option value="Indeed">Indeed</option>
-                        <option value="Naukri">Naukri</option>
-                      </optgroup>
-                      <optgroup label="People">
-                        <option value="Friend/Referral">Friend / Referral</option>
-                        <option value="College Group">College WhatsApp Group</option>
-                        <option value="WhatsApp">WhatsApp</option>
-                      </optgroup>
-                      <option value="Other">Other</option>
-                    </select>
-                    <div class="form-error" id="referral-error">Please tell us how you found SkillMe</div>
-                  </div>
-
-                  <div class="field form-group">
-                    <label class="label" for="referralDetail">Tell us a bit more <span class="opt" id="referralDetail-optional">(optional)</span></label>
-                    <input type="text" class="input form-input" id="referralDetail" name="referralDetail" maxlength="70" placeholder="e.g. which post, page or person sent you here" aria-describedby="referralDetail-error">
-                    <div class="form-error" id="referralDetail-error">Please tell us where you found SkillMe</div>
-                  </div>
+                  <fieldset class="field form-group heard" id="referral-group" tabindex="-1" aria-describedby="referral-note referral-error">
+                    <legend class="label">Where did you first hear about SkillMe? <span class="req" aria-hidden="true">*</span></legend>
+                    <p class="heard-note" id="referral-note">There's no wrong answer. Please pick the one that's actually true. It shows us where to find more students like you, and we really appreciate an honest answer.</p>
+                    <input type="hidden" id="referral" name="referral" value="">
+                    <div class="heard-options" role="radiogroup" aria-required="true" aria-label="Where you heard about SkillMe">
+                      <label class="heard-opt"><input type="radio" name="heard" value="LinkedIn"><span>LinkedIn</span></label>
+                      <label class="heard-opt"><input type="radio" name="heard" value="Friend/College group"><span>A friend or college group</span></label>
+                      <label class="heard-opt"><input type="radio" name="heard" value="Web search"><span>Web search</span></label>
+                      <label class="heard-opt"><input type="radio" name="heard" value="Unstop"><span>Unstop</span></label>
+                      <label class="heard-opt"><input type="radio" name="heard" value="Indeed"><span>Indeed</span></label>
+                      <label class="heard-opt"><input type="radio" name="heard" value="Other"><span>Somewhere else</span></label>
+                    </div>
+                    <div class="heard-other" id="referralDetail-wrap" hidden>
+                      <label class="sr-only" for="referralDetail">Where did you find us?</label>
+                      <input type="text" class="input form-input" id="referralDetail" name="referralDetail" maxlength="70"
+                        placeholder="Where did you find us? e.g. Instagram, a YouTube video, a teacher" aria-describedby="referralDetail-error">
+                      <div class="form-error" id="referralDetail-error">Please tell us where you found SkillMe</div>
+                    </div>
+                    <div class="form-error" id="referral-error">Please choose one. It takes a second and helps us a lot.</div>
+                  </fieldset>
                 </div>
 
                 <div class="alert alert-danger apply-error" id="apply-error" role="alert" hidden>
@@ -995,7 +1006,7 @@
       } else if (step === 2) {
         valid = validateField('college', silent) & validateSelect('year', silent);
       } else if (step === 3) {
-        valid = validateMotivation('motivation', silent) & validateSelect('referral', silent) & validateReferralDetail(silent);
+        valid = validateMotivation('motivation', silent) & validateReferral(silent) & validateReferralDetail(silent);
       }
 
       return valid;
@@ -1067,21 +1078,33 @@
       return true;
     }
 
-    // The detail box is optional, except when "Other" is picked: then it is the only answer we get.
+    // "Where did you first hear about SkillMe?" is compulsory: one option must be picked.
+    function validateReferral(silent = false) {
+      const group = document.getElementById('referral-group');
+      const ok = !!document.getElementById('referral').value;
+      if (!silent) {
+        group.classList.toggle('error', !ok);
+        document.getElementById('referral-error').classList.toggle('visible', !ok);
+      }
+      return ok;
+    }
+
+    // The write-in box only exists for "Somewhere else", and then it is required: it is the whole answer.
     function validateReferralDetail(silent = false) {
       const input = document.getElementById('referralDetail');
       const error = document.getElementById('referralDetail-error');
-      const ok = document.getElementById('referral').value !== 'Other' || input.value.trim().length > 0;
+      const ok = document.getElementById('referral').value !== 'Other' || input.value.trim().length >= 2;
       if (!silent) setInvalid(input, error, !ok);
       return ok;
     }
 
-    // Combined into one value so the admin sees it under "Said they heard via"; analytics groups by the part before ": ".
+    // One value, so the admin sees it under "Said they heard via"; analytics groups by the part before ": ".
     function referralAnswer() {
       const choice = document.getElementById('referral').value;
-      const detail = document.getElementById('referralDetail').value.trim().replace(/\s+/g, ' ').slice(0, 70);
       if (!choice) return null;
-      return detail ? `${choice}: ${detail}` : choice;
+      if (choice !== 'Other') return choice;
+      const detail = document.getElementById('referralDetail').value.trim().replace(/\s+/g, ' ').slice(0, 70);
+      return detail ? `Other: ${detail}` : 'Other';
     }
 
     function validatePhone(id, silent = false) {
@@ -1130,21 +1153,39 @@
       if (el.tagName === 'SELECT') el.addEventListener('change', clear);
     });
 
-    // "Other" makes the detail box required; every other choice leaves it optional.
+    // Radio options write into the hidden #referral field, which the validation, draft and submit code read.
+    // "Somewhere else" reveals the write-in box and makes it required.
     (function () {
-      const sel = document.getElementById('referral');
+      const hidden = document.getElementById('referral');
+      const radios = Array.from(document.querySelectorAll('input[name="heard"]'));
+      const wrap = document.getElementById('referralDetail-wrap');
       const input = document.getElementById('referralDetail');
-      const opt = document.getElementById('referralDetail-optional');
-      if (!sel || !input) return;
-      const sync = () => {
-        const other = sel.value === 'Other';
+      if (!hidden || !radios.length || !input) return;
+      const show = () => {
+        const other = hidden.value === 'Other';
+        wrap.hidden = !other;
         input.required = other;
-        if (opt) opt.hidden = other;
-        input.placeholder = other ? 'Where did you find us?' : 'e.g. which post, page or person sent you here';
       };
-      sel.addEventListener('change', sync);
-      window.addEventListener('pageshow', sync);
-      sync();
+      radios.forEach(r => r.addEventListener('change', () => {
+        if (!r.checked) return;
+        hidden.value = r.value;
+        validateReferral();
+        show();
+        if (r.value === 'Other') input.focus();
+        else setInvalid(input, document.getElementById('referralDetail-error'), false);
+        hidden.dispatchEvent(new Event('input')); // saves the draft
+      }));
+      // A restored draft sets hidden.value: tick the matching option. An answer from an older
+      // version of this form (e.g. "Google Search") isn't an option any more, so it is cleared.
+      const fromHidden = () => {
+        const match = radios.find(r => r.value === hidden.value);
+        radios.forEach(r => { r.checked = r === match; });
+        if (!match) hidden.value = '';
+        show();
+      };
+      hidden.addEventListener('change', fromHidden);
+      window.addEventListener('pageshow', fromHidden);
+      fromHidden();
     })();
 
     // Motivation character counter (the textarea is capped at the server's 1000-char limit)
@@ -1220,7 +1261,7 @@
     function apiErrorMessage(data, status) {
       const FIELD = { first_name: 'First name', last_name: 'Last name', email: 'Email', phone: 'Phone', country: 'Country',
         linkedin_url: 'LinkedIn URL', college: 'College', year_of_study: 'Year of study', domain: 'Domain',
-        motivation: 'Motivation', referral_source: 'Referral source' };
+        motivation: 'Motivation', referral_source: 'Where you heard about SkillMe' };
       if (data && typeof data.detail === 'string') return data.detail;
       if (data && Array.isArray(data.detail) && data.detail.length) {
         return data.detail.map(d => {

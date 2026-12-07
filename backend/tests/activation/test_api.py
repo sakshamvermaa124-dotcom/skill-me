@@ -222,7 +222,7 @@ async def _journey(client, admin_headers, tag):
     """apply -> shortlist -> enroll -> OTP login -> submit W1-4 -> approve each. Returns a comparable fingerprint."""
     email = f"journey-{tag}@x.com"
     fp = []
-    r = await client.post("/api/students/apply", json={"first_name": "J", "last_name": "R", "email": email, "domain": "python"})
+    r = await client.post("/api/students/apply", json={"referral_source": "LinkedIn", "first_name": "J", "last_name": "R", "email": email, "domain": "python"})
     fp.append(("apply", r.status_code)); sid = r.json()["student_id"]
     r = await client.patch(f"/api/admin/students/{sid}/status", json={"status": "shortlisted"}, headers=admin_headers)
     fp.append(("shortlist", r.status_code))
