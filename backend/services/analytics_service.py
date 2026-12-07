@@ -24,6 +24,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 
 from services.countries import country_name, normalize_iso
+from services.source_classifier import classify_student
 
 TOTAL_WEEKS = 4
 ELIGIBLE_WEEKS = 3             # approvals needed before the certificate can be bought
@@ -119,7 +120,7 @@ SELECT s.id, s.first_name, s.last_name, s.email, s.domain, s.status AS student_s
        s.country, s.country_source,
        s.referral_source, s.year_of_study, s.quiz_score, s.quiz_total, COALESCE(s.is_test, 0) AS is_test, datetime(s.created_at) AS applied_at,
        s.utm_source, s.utm_medium, s.utm_campaign, s.referral_code, s.landing_page, s.referrer,
-       s.first_touch_source, s.last_touch_source, s.last_touch_campaign,
+       s.first_touch_source, s.last_touch_source, s.last_touch_campaign, s.first_touch_at,
        COALESCE(s.attribution_captured, 0) AS attribution_captured,
        e.enrollments, e.enrolled_at, e.unlocked_at, e.active_enrollments, e.completed_enrollments,
        e.stored_completed_at,
@@ -283,6 +284,8 @@ def build_students(raw: dict, now: datetime | None = None) -> list[dict]:
             s["source_key"] = "unknown (pre-tracking)"
             s["source_tracked"] = False
         s["campaign_key"] = (s["utm_campaign"] or "").strip().lower() or "(none)"
+        # Clean name + channel from the raw referrer/UTM (services/source_classifier.py)
+        s["source_name"], s["channel"] = classify_student(s)
         iso = normalize_iso(s.get("country"))
         s["country_key"] = iso or "unknown"
         s["country_label"] = country_name(iso) if iso else "Unknown"

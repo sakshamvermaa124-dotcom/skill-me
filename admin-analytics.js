@@ -107,7 +107,7 @@ async function loadAnalytics(fresh = false) {
       throw new Error('The backend is still running the previous version. Deploy the latest backend to Cloud Run, then press Refresh.');
     }
     an.data = data;
-    if (fresh === true) { an.quality = null; an.payments = null; if (window.anWebsiteInvalidate) window.anWebsiteInvalidate(); }
+    if (fresh === true) { an.quality = null; an.payments = null; if (window.anWebsiteInvalidate) window.anWebsiteInvalidate(); if (window.anSourcesInvalidate) window.anSourcesInvalidate(); }
     const o = data.options || {};
     anFillSelect('an-domain', (o.domains || []).map(([k, l]) => [k, l]), 'All tracks');
     anFillSelect('an-source', (o.sources || []).map(s => [s, s]), 'All sources');
@@ -160,7 +160,7 @@ async function anRender() {
   const body = document.getElementById('an-body');
   const d = an.data;
   const views = {
-    overview: anOverview, funnel: anFunnel, acquisition: anAcquisition, geography: (x) => window.anGeography(x), domains: anDomains,
+    overview: anOverview, funnel: anFunnel, acquisition: () => window.anSources ? window.anSources() : anAcquisition(d), geography: (x) => window.anGeography(x), domains: anDomains,
     payments: anPayments, engagement: anEngagement, website: () => window.anWebsite(), quality: anQuality,
   };
   body.innerHTML = '';

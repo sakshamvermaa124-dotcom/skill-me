@@ -14,7 +14,7 @@ from services.enrollment_service import enrollment_service
 from services.submission_service import submission_service, SCORE_PER_APPROVAL
 from services.urgent_request_service import urgent_request_service
 from services.email_service import email_service, queue_emails, drain_outbox
-from services import analytics_service, datafast_service
+from services import analytics_service, datafast_service, traffic_sources_service
 from db.database import db
 from config import settings
 
@@ -1315,6 +1315,67 @@ async def analytics_website(
     if start and end and start > end:
         raise HTTPException(status_code=400, detail="'from' must be on or before 'to'")
     return await datafast_service.website_report(start, end, fresh=fresh)
+
+
+@router.get("/analytics/sources", summary="Where applicants and visitors come from (Traffic sources tab)")
+async def analytics_sources(
+    fresh: bool = False,
+    date_from: str | None = Query(None, alias="from", description="Applied on/after (IST date, YYYY-MM-DD)"),
+    date_to: str | None = Query(None, alias="to", description="Applied on/before (IST date, YYYY-MM-DD)"),
+    domain: str | None = None,
+    source: str | None = None,
+    campaign: str | None = None,
+    include_test: bool = False,
+    country: str | None = None,
+    _: str = Depends(require_admin),
+):
+    """Applicants by first-touch channel and source, with landing pages, referrers, campaigns,
+    trend and the people list (services/traffic_sources_service.py). Website visitors per source
+    come from DataFast when it is configured; a DataFast failure never blocks the applicant data."""
+    try:
+        start = date.fromisoformat(date_from).isoformat() if date_from else None
+        end = date.fromisoformat(date_to).isoformat() if date_to else None
+    except ValueError:
+        raise HTTPException(status_code=400, detail="from/to must be YYYY-MM-DD dates")
+    if start and end and start > end:
+        raise HTTPException(status_code=400, detail="'from' must be on or before 'to'")
+    _, students = await _dataset(fresh)
+    web = None
+    if datafast_service.is_configured():
+        # Missing end = through today (IST); missing start = all time, matching the applicant filter.
+        today_ist = (datetime.utcnow() + analytics_service.IST_OFFSET).date().isoformat()
+        ws, we = (start, end or today_ist) if start else (None, None)
+        try:
+            web = await datafast_service.website_report(ws, we, fresh=fresh)
+        except Exception as exc:  # visitors are a bonus; applicant data must still load
+            logger.warning("DataFast report for sources tab failed: %s", exc)
+            web = {"configured": True, "sections": {"referrers": {"ok": False, "error": "Could not load DataFast"}}}
+    return traffic_sources_service.report(
+        students, _filters(start, end, domain, source, campaign, include_test, country), web)
+
+
+@router.get("/analytics/sources/people", summary="Applicants behind a traffic source, with their source trail")
+async def analytics_sources_people(
+    date_from: str | None = Query(None, alias="from"),
+    date_to: str | None = Query(None, alias="to"),
+    domain: str | None = None,
+    source: str | None = None,
+    campaign: str | None = None,
+    include_test: bool = False,
+    country: str | None = None,
+    channel: str | None = Query(None, description="Clean channel, e.g. Search"),
+    source_name: str | None = Query(None, description="Clean source, e.g. Google"),
+    landing: str | None = Query(None, description="Landing path, e.g. /internships/python"),
+    q: str | None = None,
+    page: int = 1,
+    limit: int = 50,
+    sort: str = Query("newest", pattern="^(newest|oldest)$", description="By application date"),
+    _: str = Depends(require_admin),
+):
+    _, students = await _dataset()
+    return traffic_sources_service.people(
+        students, _filters(date_from, date_to, domain, source, campaign, include_test, country),
+        channel=channel, source=source_name, landing=landing, q=q, page=page, limit=limit, sort=sort)
 
 
 @router.get("/analytics/data-quality", summary="Inconsistent records and metric validation warnings")
