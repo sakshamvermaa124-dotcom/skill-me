@@ -1857,7 +1857,7 @@ textarea.dash-input { resize: vertical; min-height: 84px; }
 .milestone-stat-val { font-size: 1.05rem; font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
 .milestone-stat-lbl { margin-top: 2px; font-size: 0.7rem; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.06em; }
 .milestone-share-tabs {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
   padding: 4px;
   border-radius: 12px;
   background: var(--surface-2);
@@ -1881,7 +1881,7 @@ textarea.dash-input { resize: vertical; min-height: 84px; }
   background: var(--surface-sunken);
   border: 1px solid var(--border);
   text-align: left;
-  white-space: pre-wrap;
+  white-space: pre-wrap; overflow-wrap: anywhere;
   font-size: 0.8rem; line-height: 1.55;
   color: var(--text-default);
 }
@@ -1899,6 +1899,14 @@ textarea.dash-input { resize: vertical; min-height: 84px; }
 .btn-share-main:active, .btn-share-copy:active { transform: scale(0.98); }
 .btn-share-linkedin { background: var(--linkedin); color: #fff; }
 .btn-share-whatsapp { background: var(--whatsapp); color: #062b14; }
+.btn-share-github { background: var(--text-strong); color: var(--surface-1); }
+.btn-share-copy[hidden] { display: none; }
+.milestone-actions-row:has(.btn-share-copy[hidden]) .btn-share-main { grid-column: 1 / -1; }
+/* Three share tabs on a phone: drop the icons and let labels wrap so none get cut off. */
+@media (max-width: 420px) {
+  .milestone-share-tab { padding: 8px 4px; font-size: 0.76rem; line-height: 1.15; text-align: center; }
+  .milestone-share-tab svg { display: none; }
+}
 .btn-share-offer { width: 100%; margin-top: 10px; background: var(--info-wash); border-color: var(--info-border); color: var(--info); }
 .btn-share-copy { background: var(--surface-1); border-color: var(--border-strong); color: var(--text-strong); }
 .btn-share-copy:hover { background: var(--surface-hover); }

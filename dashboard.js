@@ -3097,7 +3097,12 @@ function describeDomain(rawDomain) {
     product: { work: 'hands-on product work',    fieldHashtag: 'ProductManagement' },
     qa:      { work: 'hands-on testing projects', fieldHashtag: 'QualityAssurance' },
   };
-  return { label, hashtag, ...KINDS[kind] };
+  // Public track page + the search phrase it ranks for (track-pages.js resolves the domain the same
+  // way the backend does). Share posts link it with the phrase as the link text.
+  const track = window.SkillMeTracks ? window.SkillMeTracks.forDomain(rawDomain) : null;
+  const trackSlug = track ? track.slug : null;
+  const trackPhrase = track ? track.phrase : 'tech internship';
+  return { label, hashtag, trackSlug, trackPhrase, ...KINDS[kind] };
 }
 
 /**
@@ -3138,6 +3143,10 @@ function resolveMilestoneContext(data) {
   const portfolioUrl = student.id ? `${PROD_BASE}/portfolio.html?student_id=${student.id}` : '#';
   const offerUrl = `${PROD_BASE}/offer.html?name=${encodeURIComponent(student.name || '')}&domain=${encodeURIComponent(domain)}&student_id=${student.id || ''}&ref=${encodeURIComponent(student.offer_ref || '')}&college=${encodeURIComponent(student.college || '')}`;
   const certUrl = `${PROD_BASE}/certificate.html?student_id=${student.id || ''}&domain=${encodeURIComponent(domain)}`;
+  // The track page this intern's posts point at; UTM tags let analytics credit applicants to the post.
+  const trackPage = `${PROD_BASE}/internships${domainInfo.trackSlug ? '/' + domainInfo.trackSlug : ''}`;
+  const trackLink = (source, medium, campaign) =>
+    `${trackPage}?utm_source=${source}&utm_medium=${medium}&utm_campaign=${campaign}`;
 
   // Identify the latest approved LinkedIn submission (the "latest milestone")
   const sortedApproved = [...approvedSubmissions].sort((a, b) => (Number(b.week) || 0) - (Number(a.week) || 0));
@@ -3182,8 +3191,33 @@ function resolveMilestoneContext(data) {
     inviteLink,
     portfolioUrl,
     offerUrl,
-    certUrl
+    certUrl,
+    trackPhrase: domainInfo.trackPhrase,
+    trackLink
   };
+}
+
+/** "Apply" line for a share post: the intern's track page, named by the phrase students search. */
+function trackApplyLine(ctx, campaign) {
+  return `💼 Want to do the remote ${ctx.trackPhrase} too? Apply at SkillMe:\n👉 ${ctx.trackLink('linkedin', 'student_post', campaign)}`;
+}
+
+/**
+ * Markdown section an intern can paste into their project's GitHub README. Links the track page
+ * with its search phrase as the link text, plus a badge pointing at their verified portfolio.
+ */
+function buildReadmeSnippet(ctx) {
+  const trackUrl = ctx.trackLink('github', 'readme', 'project_readme');
+  // Query-string form, so "/" in "UI/UX" and "-" need no shields.io path escaping.
+  const badge = `https://img.shields.io/static/v1?label=SkillMe&message=${encodeURIComponent(ctx.trackPhrase)}&color=4f46e5`;
+  const proof = ctx.portfolioUrl && ctx.portfolioUrl !== '#' ? ctx.portfolioUrl : trackUrl;
+  return `## Internship
+
+This project was built during the remote [${ctx.trackPhrase}](${trackUrl}) at [SkillMe](https://www.skill-me-intern.in/?utm_source=github&utm_medium=readme). Each weekly milestone was reviewed and approved by the SkillMe team.
+
+[![SkillMe ${ctx.trackPhrase}](${badge})](${proof})
+
+Verified Proof of Work: ${proof}`;
 }
 
 window.openMilestoneShareModal = function(customData) {
@@ -3223,6 +3257,8 @@ ${linkedinBlock}🌐 View my live Proof of Work portfolio:
 📄 View my verified digital Certificate & LOR:
 👉 ${ctx.certUrl}
 
+${trackApplyLine(ctx, 'internship_complete')}
+
 Follow SkillMe on LinkedIn: https://www.linkedin.com/company/skill-me-intern/
 
 #SkillMe #ProofOfWork #${ctx.domainHashtag} #${ctx.fieldHashtag} #TechInternship`;
@@ -3253,6 +3289,8 @@ Over the next 4 weeks, I will be working on ${ctx.work}, sharing my progress on 
 
 📄 View my official verified digital Offer Letter:
 👉 ${ctx.offerUrl}
+
+${trackApplyLine(ctx, 'offer')}
 
 Follow SkillMe on LinkedIn: https://www.linkedin.com/company/skill-me-intern/
 
@@ -3291,6 +3329,8 @@ At SkillMe, interns complete real-world projects week by week and build tamper-p
 ${linkedinBlock}🌐 View my live Proof of Work portfolio:
 👉 ${ctx.portfolioUrl}
 
+${trackApplyLine(ctx, 'milestone')}
+
 Follow SkillMe on LinkedIn: https://www.linkedin.com/company/skill-me-intern/
 
 #SkillMe #ProofOfWork #${ctx.domainHashtag} #${ctx.fieldHashtag} #TechInternship`;
@@ -3307,6 +3347,7 @@ Join me on SkillMe to work on real projects and level up your resume:
   milestoneShareData = {
     linkedInText: linkedInPost,
     whatsAppText: whatsAppInvite,
+    readmeText: buildReadmeSnippet(ctx),
     inviteLink: ctx.inviteLink,
     portfolioUrl: ctx.portfolioUrl,
     offerUrl: ctx.offerUrl,
@@ -3371,30 +3412,31 @@ window.closeMilestoneModal = function() {
 
 window.switchShareTab = function(tab) {
   currentShareTab = tab;
-  const tabLinkedin = document.getElementById('tab-btn-linkedin');
-  const tabWhatsapp = document.getElementById('tab-btn-whatsapp');
   const previewBox = document.getElementById('milestone-post-preview');
   const mainShareBtn = document.getElementById('btn-main-share');
   const copyBtn = document.getElementById('btn-copy-share');
-
-  if (tab === 'linkedin') {
-    if (tabLinkedin) tabLinkedin.classList.add('active');
-    if (tabWhatsapp) tabWhatsapp.classList.remove('active');
-    if (previewBox) previewBox.textContent = milestoneShareData.linkedInText;
-    if (mainShareBtn) {
-      mainShareBtn.className = 'btn-share-main btn-share-linkedin';
-      mainShareBtn.innerHTML = 'Share on LinkedIn ↗';
+  const TABS = {
+    linkedin: { text: milestoneShareData.linkedInText, btnClass: 'btn-share-linkedin', btn: 'Share on LinkedIn ↗', copy: 'Copy Post Text 📋' },
+    whatsapp: { text: milestoneShareData.whatsAppText, btnClass: 'btn-share-whatsapp', btn: 'Invite via WhatsApp 💬', copy: 'Copy Invite Link 🔗' },
+    // No "share" target for a README: the main button copies the Markdown, so the copy button hides.
+    github:   { text: milestoneShareData.readmeText, btnClass: 'btn-share-github', btn: 'Copy README section 📋', copy: null },
+  };
+  const t = TABS[tab] || TABS.linkedin;
+  Object.keys(TABS).forEach(k => {
+    const el = document.getElementById(`tab-btn-${k}`);
+    if (el) {
+      el.classList.toggle('active', k === tab);
+      el.setAttribute('aria-selected', k === tab ? 'true' : 'false');
     }
-    if (copyBtn) copyBtn.innerHTML = 'Copy Post Text 📋';
-  } else {
-    if (tabWhatsapp) tabWhatsapp.classList.add('active');
-    if (tabLinkedin) tabLinkedin.classList.remove('active');
-    if (previewBox) previewBox.textContent = milestoneShareData.whatsAppText;
-    if (mainShareBtn) {
-      mainShareBtn.className = 'btn-share-main btn-share-whatsapp';
-      mainShareBtn.innerHTML = 'Invite via WhatsApp 💬';
-    }
-    if (copyBtn) copyBtn.innerHTML = 'Copy Invite Link 🔗';
+  });
+  if (previewBox) previewBox.textContent = t.text || '';
+  if (mainShareBtn) {
+    mainShareBtn.className = `btn-share-main ${t.btnClass}`;
+    mainShareBtn.innerHTML = t.btn;
+  }
+  if (copyBtn) {
+    copyBtn.hidden = !t.copy;
+    if (t.copy) copyBtn.innerHTML = t.copy;
   }
 };
 
@@ -3403,37 +3445,48 @@ window.executeShareAction = function() {
     navigator.clipboard.writeText(milestoneShareData.linkedInText).catch(() => {});
     const shareUrl = `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(milestoneShareData.linkedInText)}`;
     window.open(shareUrl, '_blank', 'noopener,noreferrer');
+  } else if (currentShareTab === 'github') {
+    copyShareContent(document.getElementById('btn-main-share'));
   } else {
     const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(milestoneShareData.whatsAppText)}`;
     window.open(waUrl, '_blank', 'noopener,noreferrer');
   }
 };
 
-window.copyShareContent = function() {
-  const textToCopy = currentShareTab === 'linkedin' ? milestoneShareData.linkedInText : milestoneShareData.inviteLink;
-  navigator.clipboard.writeText(textToCopy).then(() => {
-    const copyBtn = document.getElementById('btn-copy-share');
-    if (copyBtn) {
-      const orig = copyBtn.innerHTML;
-      copyBtn.innerHTML = 'Copied! ✅';
-      copyBtn.style.borderColor = '#34d399';
-      copyBtn.style.color = '#34d399';
-      setTimeout(() => {
-        copyBtn.innerHTML = orig;
-        copyBtn.style.borderColor = '';
-        copyBtn.style.color = '';
-      }, 2000);
-    }
-  }).catch(() => {
+window.copyShareContent = function(feedbackBtn) {
+  const textToCopy = currentShareTab === 'linkedin' ? milestoneShareData.linkedInText
+    : currentShareTab === 'github' ? milestoneShareData.readmeText
+    : milestoneShareData.inviteLink;
+  const showCopied = () => {
+    const btn = (feedbackBtn instanceof HTMLElement && feedbackBtn) || document.getElementById('btn-copy-share');
+    if (!btn) return;
+    btn.innerHTML = 'Copied! ✅';
+    btn.style.borderColor = '#34d399';
+    btn.style.color = '#34d399';
+    setTimeout(() => {
+      btn.style.borderColor = '';
+      btn.style.color = '';
+      // Re-label from the tab that's open now, not the one copied from (the user may have switched).
+      switchShareTab(currentShareTab);
+    }, 2000);
+  };
+  const fallbackCopy = () => {
     const ta = document.createElement('textarea');
     ta.value = textToCopy;
     ta.style.position = 'fixed';
     ta.style.left = '-9999px';
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand('copy');
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
     document.body.removeChild(ta);
-  });
+    if (ok) showCopied();
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(textToCopy).then(showCopied).catch(fallbackCopy);
+  } else {
+    fallbackCopy();
+  }
 };
 
 function triggerMilestoneConfetti() {

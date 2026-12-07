@@ -55,6 +55,14 @@
     'qa': ['Manual Testing', 'Test Automation', 'Selenium/Playwright', 'Bug Reporting', 'Test Planning', 'Postman']
   };
   SKILL_MAP['datascience'] = SKILL_MAP['data-science'];
+
+  // [page under /internships/, search phrase] for a stored domain, or null (track-pages.js mirrors
+  // the backend's domain normaliser, so labels like "Web Development" or "SDE" resolve too).
+  function trackFor(domain) {
+    // No domain means no link (the normaliser would otherwise default to web development).
+    const t = domain && window.SkillMeTracks ? window.SkillMeTracks.forDomain(domain) : null;
+    return t ? [t.slug, t.phrase] : null;
+  }
   SKILL_MAP['swe'] = SKILL_MAP['sde'];
   const DEFAULT_SKILLS = ['Project Delivery', 'Technical Writing', 'Problem Solving'];
 
@@ -361,6 +369,12 @@
     if (!skills.size) DEFAULT_SKILLS.forEach(sk => skills.add(sk));
     const skillsHtml = Array.from(skills).map(sk => `<span class="skill-pill">${esc(sk)}</span>`).join('');
     const domainTagsHtml = domains.map(d => `<span class="domain-tag">${ICONS.layers.replace('width="17" height="17"', 'width="13" height="13"')}${esc(domainLabel(d))}</span>`).join('');
+    // Links to this intern's track page(s), named by the search phrase ("SDE internship").
+    const trackLinks = [...new Set(domains)].map(trackFor).filter(Boolean)
+      .filter((t, i, all) => all.findIndex(o => o[0] === t[0]) === i)
+      .map(([slug, phrase]) => `<a href="/internships/${slug}">${esc(phrase)}</a>`);
+    const trackList = trackLinks.length > 1 ? `${trackLinks.slice(0, -1).join(', ')} and ${trackLinks[trackLinks.length - 1]}` : trackLinks[0];
+    const trackLinksHtml = trackLinks.length ? `Did the remote ${trackList} at SkillMe` : '';
 
     // Highlights — only real numbers
     const score = Number(s.total_score) || 0;
@@ -452,6 +466,7 @@
               ${college ? `<span class="sep" aria-hidden="true"></span><span>${esc(college)}</span>` : ''}
             </p>
             ${domains.length > 1 && domainTagsHtml ? `<div class="domain-row">${domainTagsHtml}</div>` : ''}
+            ${trackLinksHtml ? `<p class="hero-track">${trackLinksHtml}</p>` : ''}
             <div class="hero-actions">
               ${isOwner ? `<button type="button" class="btn btn-linkedin" id="btn-share">${ICONS.linkedin} Share on LinkedIn</button>` : ''}
               <button type="button" class="btn ${isOwner ? 'btn-ghost' : 'btn-primary'}" id="btn-copy">${ICONS.link} Copy link</button>
@@ -552,6 +567,7 @@
       .then(() => showToast('Portfolio link copied to clipboard'))
       .catch(() => showToast(shareUrl));
     const doShare = () => {
+      const shareTrack = trackFor(domains[0]);
       const trackText = domains.map(domainLabel).join(', ') || 'my SkillMe track';
       const text = `🚀 Excited to share my verified Proof of Work portfolio from SkillMe (@SkillMe)!
 
@@ -560,7 +576,10 @@ I completed ${approved} verified project milestone${approved === 1 ? '' : 's'} i
 Check out my live portfolio:
 👉 ${shareUrl}
 
-Follow SkillMe on LinkedIn: https://www.linkedin.com/company/skill-me-intern/
+${shareTrack ? `Want to do the remote ${shareTrack[1]} too? Apply at SkillMe:
+👉 https://www.skill-me-intern.in/internships/${shareTrack[0]}?utm_source=linkedin&utm_medium=student_post&utm_campaign=portfolio_share
+
+` : ''}Follow SkillMe on LinkedIn: https://www.linkedin.com/company/skill-me-intern/
 
 #SkillMe #ProofOfWork #${FIELD_HASHTAG[domains[0]] || 'SoftwareEngineering'} #Internship`;
       window.open(`https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(text)}`, '_blank', 'noopener');
