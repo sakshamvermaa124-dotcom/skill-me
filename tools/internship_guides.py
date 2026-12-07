@@ -11,6 +11,376 @@ Published at /guides/<slug>.
 
 GUIDES = [
     dict(
+        slug='how-to-get-a-python-internship',
+        jump="See SkillMe's remote Python internship",
+        track='python',
+        published='2026-12-07',
+        updated='2026-12-07',
+        title='Python Internship 2026: How to Get One as a Student | SkillMe',
+        description='How to get a Python internship in 2026: the skills to learn, 3 projects to build, where to apply '
+                    'and the interview questions to prepare.',
+        h1="How to get a Python internship in 2026: a students' guide",
+        answer='To get a Python internship, learn core Python well (data types, functions, classes, files and error '
+               'handling), add one area such as data, web or automation, build two or three small finished projects '
+               'on GitHub, and apply to startups, internship portals and project-based remote Python internships. '
+               'Most students can be ready in 6 to 10 weeks of steady practice.',
+        toc=[('types', 'The kinds of Python internship'), ('skills', 'Skills you need'),
+             ('plan', 'A step-by-step plan'), ('projects', 'Projects that get you shortlisted'),
+             ('apply', 'Where to apply'), ('interview', 'Interview questions to prepare'),
+             ('mistakes', 'Mistakes to avoid'), ('faq', 'Questions and answers')],
+        sections=[
+            ('types', 'The kinds of Python internship', '''
+        <p>Python is used in very different jobs, so "Python intern" can mean several things. Read the description
+        and prepare for the kind you want:</p>
+        <ul>
+          <li><strong>Backend or web:</strong> building APIs and web apps with Flask, FastAPI or Django.</li>
+          <li><strong>Data and analytics:</strong> cleaning data and building reports with Pandas, SQL and charts.</li>
+          <li><strong>Automation and scripting:</strong> tools that save a team time, such as reports, monitors and
+          file processing.</li>
+          <li><strong>AI and machine learning:</strong> working with models and LLM APIs. Strong core Python comes
+          first; see the <a href="/internships/ai">AI internships</a> once you have it.</li>
+        </ul>'''),
+            ('skills', 'Skills you need for a Python internship', '''
+        <ul>
+          <li><strong>Core Python:</strong> lists, dicts, sets, strings, loops, functions and comprehensions.</li>
+          <li><strong>Structure:</strong> classes, modules and packages, and splitting code into files.</li>
+          <li><strong>Working with data:</strong> reading and writing CSV and JSON files, and calling an API with
+          <span class="mono">requests</span>.</li>
+          <li><strong>Reliability:</strong> exceptions, input validation, logging and a few tests with
+          <span class="mono">pytest</span>.</li>
+          <li><strong>Storage:</strong> basic SQL and SQLite.</li>
+          <li><strong>Tools:</strong> Git and GitHub, virtual environments and the command line.</li>
+          <li><strong>One area on top:</strong> Flask or FastAPI for web, Pandas for data, or scheduling for
+          automation.</li>
+        </ul>'''),
+            ('plan', 'A step-by-step plan to get a Python internship', '''
+        <ol class="ig-steps">
+          <li><strong>Weeks 1–3: core Python.</strong> Practise small problems every day until loops, dicts and
+          functions feel natural. Free resources such as the official Python tutorial are enough.</li>
+          <li><strong>Weeks 3–4: structure and files.</strong> Rewrite one script with classes and modules, read and
+          write CSV and JSON, and handle errors properly.</li>
+          <li><strong>Weeks 4–8: build two or three projects.</strong> See the ideas below. Each one should be on
+          GitHub with a README that explains how to run it.</li>
+          <li><strong>Share your progress publicly.</strong> Post each finished milestone on LinkedIn with a short
+          demo. Recruiters search for "Python" skills, and a trail of posts shows steady work.</li>
+          <li><strong>Write a one-page resume around your projects.</strong> One line per project: what it does, the
+          tools used, and one result.</li>
+          <li><strong>Weeks 8–10: apply widely and practise interviews.</strong> Apply to many places at once.</li>
+        </ol>'''),
+            ('projects', 'Python projects that get you shortlisted', '''
+        <p>Small, finished and useful beats big and half-done. Good first projects:</p>
+        <ul>
+          <li><strong>A spending report tool:</strong> read bank or expense CSV files, clean them, save to SQLite and
+          show a summary, then add a small web dashboard and tests.</li>
+          <li><strong>A website and system monitor:</strong> check your computer's health and whether websites are
+          up, with configurable checks, scheduled runs and alerts.</li>
+          <li><strong>A quiz and flashcard trainer:</strong> start in the terminal, save progress, import questions
+          from a free API, and finish as a Flask web app with tests.</li>
+        </ul>
+        <p>These are the three projects interns build in SkillMe's <a href="/internships/python">remote Python
+        internship</a>, one reviewed milestone a week over four weeks.</p>'''),
+            ('apply', 'Where to find and apply for Python internships', '''
+        <ul>
+          <li><strong>LinkedIn Jobs, Wellfound and Internshala:</strong> search "Python intern", "Python developer
+          intern" and "backend intern", and set alerts.</li>
+          <li><strong>Startups:</strong> small teams use Python everywhere and often hire interns directly. Email a
+          short note with your GitHub link.</li>
+          <li><strong>Open source:</strong> fixing small issues in Python projects gives you real code review and
+          something concrete to talk about.</li>
+          <li><strong>Your college:</strong> placement cells, coding clubs and professors' research projects.</li>
+          <li><strong>Project-based remote internships:</strong> such as SkillMe's <a href="/internships/python">Python
+          internship</a>, open to students worldwide, to build experience while you apply elsewhere.</li>
+        </ul>'''),
+            ('interview', 'Python internship interview questions to prepare', '''
+        <ul>
+          <li>What is the difference between a list, a tuple and a set? When would you use each?</li>
+          <li>Why is a dict lookup fast?</li>
+          <li>What goes wrong with a mutable default argument, such as <span class="mono">def f(x=[])</span>?</li>
+          <li>What are generators, and why use them for large files?</li>
+          <li>How do exceptions work? When should you catch one, and when should you let it fail?</li>
+          <li>What does a decorator do?</li>
+          <li>A short coding task, such as counting words in a file or removing duplicates while keeping order.</li>
+          <li>Walk me through one of your projects. What would you improve?</li>
+        </ul>'''),
+            ('mistakes', 'Mistakes that cost students Python internships', '''
+        <ul>
+          <li><strong>Only tutorials, no projects.</strong> Certificates from courses rarely replace code you wrote
+          and can explain.</li>
+          <li><strong>Projects nobody can run.</strong> Add a README, a requirements file and example data.</li>
+          <li><strong>One giant file.</strong> Use functions, classes and modules; reviewers notice structure.</li>
+          <li><strong>No error handling or tests.</strong> Even three tests show you care whether code works.</li>
+          <li><strong>Applying to one place at a time.</strong> Apply widely and in parallel.</li>
+        </ul>'''),
+        ],
+        cta_title='Build your Python projects in a remote internship',
+        cta_body="SkillMe's 4-week remote Python internship has you build one of these projects, one reviewed "
+                 'milestone a week, open to students and freshers worldwide. Top performers earn a stipend of {stipend}.',
+        faq=[
+            ('Can I get a Python internship with no experience?',
+             'Yes. Most Python internships are for students. What you need is proof you can write working Python: two '
+             'or three small finished projects on GitHub with a README. A project-based remote Python internship is a '
+             'quick way to build that proof.'),
+            ('Is a Python internship good for freshers?',
+             'Yes. Python is one of the easiest languages to start with and is used in web, data, automation and AI, '
+             'so a Python internship keeps many paths open for freshers.'),
+            ('What Python skills are needed for an internship?',
+             'Core Python (data types, functions, classes), working with files and APIs, error handling, basic SQL, '
+             'Git, and one area on top such as Flask, Pandas or automation.'),
+            ('Are there remote Python internships?',
+             "Yes. Python work suits remote teams well, and project-based programmes such as SkillMe's Python "
+             'internship are fully remote and open to students in any country.'),
+            ('Do I need a Python certificate to get an internship?',
+             'No. Projects you can show and explain matter much more than a course certificate.'),
+            ('How long does it take to get ready for a Python internship?',
+             'With regular practice, most students can learn core Python and finish two or three small projects in 6 '
+             'to 10 weeks.'),
+        ],
+    ),
+    dict(
+        slug='how-to-get-a-web-development-internship',
+        jump="See SkillMe's remote web development internship",
+        track='full-stack-web-development',
+        published='2026-12-07',
+        updated='2026-12-07',
+        title='Web Development Internship 2026: How to Get One | SkillMe',
+        description='How to get a web development internship in 2026: frontend and full stack skills, 3 portfolio '
+                    'projects, where to apply and interview questions.',
+        h1="How to get a web development internship in 2026: a students' guide",
+        answer='To get a web development internship, learn HTML, CSS and JavaScript properly, then Git and either a '
+               'framework such as React or backend basics, build three small live projects (a portfolio, an app that '
+               'saves data, and one that uses a real API), and apply with links to the live sites and code. Most '
+               'students can be ready in 8 to 12 weeks.',
+        toc=[('types', 'Frontend, backend or full stack?'), ('skills', 'Skills you need'),
+             ('plan', 'A step-by-step plan'), ('projects', 'Projects that get you shortlisted'),
+             ('apply', 'Where to apply'), ('interview', 'Interview questions to prepare'),
+             ('mistakes', 'Mistakes to avoid'), ('faq', 'Questions and answers')],
+        sections=[
+            ('types', 'Frontend, backend or full stack internship?', '''
+        <ul>
+          <li><strong>Frontend:</strong> what users see and click: HTML, CSS, JavaScript and often React.</li>
+          <li><strong>Backend:</strong> servers, APIs and databases, in Node.js, Python, Java or similar.</li>
+          <li><strong>Full stack:</strong> a bit of both. Most student "web developer intern" roles are frontend-heavy
+          full stack work.</li>
+        </ul>
+        <p>Start with the frontend basics whichever you choose: every web role expects them.</p>'''),
+            ('skills', 'Skills you need for a web development internship', '''
+        <ul>
+          <li><strong>HTML:</strong> semantic tags, forms and accessibility basics.</li>
+          <li><strong>CSS:</strong> the box model, Flexbox, Grid and responsive layouts that work on phones.</li>
+          <li><strong>JavaScript:</strong> the DOM, events, arrays and objects, <span class="mono">fetch</span>,
+          promises and <span class="mono">async/await</span>.</li>
+          <li><strong>Tools:</strong> Git and GitHub, browser developer tools, and deploying a site for free.</li>
+          <li><strong>Next step:</strong> React for frontend roles, or Node.js and a database for backend roles.</li>
+        </ul>'''),
+            ('plan', 'A step-by-step plan to get a web development internship', '''
+        <ol class="ig-steps">
+          <li><strong>Weeks 1–3: HTML and CSS.</strong> Rebuild a few real page layouts until Flexbox and Grid feel
+          easy, and check each one on a phone.</li>
+          <li><strong>Weeks 3–6: JavaScript.</strong> Make pages interactive: add, edit and delete items, save them in
+          the browser, and load data from a free API.</li>
+          <li><strong>Weeks 4–10: build and deploy three projects.</strong> Each one live on the internet, on GitHub,
+          with a README and screenshots.</li>
+          <li><strong>Add one next step.</strong> Learn <a href="/internships/react-frontend">React</a> or
+          <a href="/internships/nodejs-backend">Node.js</a> basics, depending on the roles you want.</li>
+          <li><strong>Share your work publicly.</strong> Post each live project on LinkedIn with a short screen
+          recording.</li>
+          <li><strong>Weeks 8–12: apply widely with live links.</strong> A link a recruiter can click beats a list of
+          skills.</li>
+        </ol>'''),
+            ('projects', 'Web development projects that get you shortlisted', '''
+        <ul>
+          <li><strong>A personal portfolio site:</strong> responsive, with project cards, your live GitHub repos,
+          dark mode, a contact form and good accessibility, deployed on your own link.</li>
+          <li><strong>A Kanban task board:</strong> add, move and delete tasks, save them in the browser, and finish
+          with drag and drop.</li>
+          <li><strong>A city weather dashboard:</strong> search any city and show live weather and a 7-day forecast
+          from the free Open-Meteo API, with saved cities.</li>
+        </ul>
+        <p>These are the three projects interns build in SkillMe's <a href="/internships/full-stack-web-development">remote
+        web development internship</a>, one reviewed milestone a week over four weeks.</p>'''),
+            ('apply', 'Where to find and apply for web development internships', '''
+        <ul>
+          <li><strong>LinkedIn Jobs, Wellfound and Internshala:</strong> search "web developer intern", "frontend
+          intern" and "full stack intern", and set alerts.</li>
+          <li><strong>Small businesses and startups:</strong> many need help with their sites and will take an intern
+          who can show live work.</li>
+          <li><strong>Agencies:</strong> web agencies build sites for clients all year and often hire interns.</li>
+          <li><strong>Your college:</strong> placement cells, tech clubs and college event websites.</li>
+          <li><strong>Project-based remote internships:</strong> such as SkillMe's
+          <a href="/internships/full-stack-web-development">web development internship</a>, open to students
+          worldwide.</li>
+        </ul>'''),
+            ('interview', 'Web development internship interview questions to prepare', '''
+        <ul>
+          <li>Explain the CSS box model. What does <span class="mono">box-sizing: border-box</span> change?</li>
+          <li>Flexbox or Grid: when would you use each?</li>
+          <li>What is the difference between <span class="mono">let</span>, <span class="mono">const</span> and
+          <span class="mono">var</span>? Between <span class="mono">==</span> and <span class="mono">===</span>?</li>
+          <li>What happens when you type a URL into the browser and press Enter?</li>
+          <li>How do promises and <span class="mono">async/await</span> work? What is the event loop?</li>
+          <li>How do you make a page responsive and accessible?</li>
+          <li>Walk me through one of your projects. What was hardest?</li>
+        </ul>'''),
+            ('mistakes', 'Mistakes that cost students web development internships', '''
+        <ul>
+          <li><strong>Tutorial clones only.</strong> Change and extend what you copy so it is clearly yours.</li>
+          <li><strong>Projects that are not live.</strong> Deploy everything; a recruiter will not run your code.</li>
+          <li><strong>Broken on phones.</strong> Most visitors use a phone, so test every page on one.</li>
+          <li><strong>Jumping to frameworks too early.</strong> Weak JavaScript shows up quickly in interviews.</li>
+          <li><strong>No README or screenshots.</strong> Make each project easy to understand in 30 seconds.</li>
+        </ul>'''),
+        ],
+        cta_title='Build and deploy your web projects in a remote internship',
+        cta_body="SkillMe's 4-week remote web development internship has you build and deploy one of these projects, "
+                 'one reviewed milestone a week, open to students worldwide. Top performers earn a stipend of {stipend}.',
+        faq=[
+            ('Can I get a web development internship with no experience?',
+             'Yes. Web development internships are mostly for students. Three small live projects with code on GitHub '
+             'are the evidence employers look for, and a project-based remote internship is a quick way to build them.'),
+            ('Should I apply for frontend or full stack internships?',
+             'Apply to both. Most student roles are frontend-heavy, so strong HTML, CSS and JavaScript qualify you for '
+             'either; add backend basics to stand out for full stack roles.'),
+            ('Do I need React for a web development internship?',
+             'Not always, but it helps. Get solid at JavaScript first, then learn React basics, because many frontend '
+             'internships list it.'),
+            ('Are there remote web development internships?',
+             "Yes. Web development is one of the most remote-friendly fields, and SkillMe's web development internship "
+             'is fully remote and open to students in any country.'),
+            ('Do I need a degree for a web development internship?',
+             'Usually not. Many teams care more about live projects and clean code than about your degree.'),
+            ('How long does it take to get ready for a web development internship?',
+             'With steady practice, most students can learn HTML, CSS and JavaScript and finish three live projects in '
+             '8 to 12 weeks.'),
+        ],
+    ),
+    dict(
+        slug='how-to-get-an-ai-engineer-internship',
+        jump="See SkillMe's remote AI engineer internship",
+        track='ai-engineer',
+        published='2026-12-07',
+        updated='2026-12-07',
+        title='AI Engineer Internship 2026: How to Get One | SkillMe',
+        description='How to get an AI engineer internship in 2026: LLM, RAG and agent skills, 3 projects to build, '
+                    'where to apply and interview questions.',
+        h1="How to get an AI engineer internship in 2026: a students' guide",
+        answer='To get an AI engineer internship, get strong at Python and APIs, learn to build with large language '
+               'models (prompting, tool calling, retrieval-augmented generation and evaluation), ship two or three '
+               'small LLM apps that you test and can explain, and apply to AI startups, product companies and '
+               'project-based remote AI internships. Most students with Python basics can be ready in 8 to 12 weeks.',
+        toc=[('what', 'What an AI engineer intern does'), ('skills', 'Skills you need'),
+             ('plan', 'A step-by-step plan'), ('projects', 'Projects that get you shortlisted'),
+             ('apply', 'Where to apply'), ('interview', 'Interview questions to prepare'),
+             ('mistakes', 'Mistakes to avoid'), ('faq', 'Questions and answers')],
+        sections=[
+            ('what', 'What an AI engineer intern does', '''
+        <p>An AI engineer builds products on top of AI models, mostly large language models (LLMs), rather than
+        training new models from scratch. Typical intern work: connecting an LLM to tools and data, building
+        retrieval over documents, writing tests (evals) that measure answer quality, and adding guardrails.</p>
+        <ul>
+          <li><strong>AI engineer:</strong> builds apps and agents with existing models.</li>
+          <li><strong>Machine learning engineer:</strong> trains, evaluates and deploys models. See the
+          <a href="/internships/machine-learning">machine learning internship</a>.</li>
+          <li><strong>Data scientist:</strong> analyses data and explains results. See the
+          <a href="/internships/data-science">data science internship</a>.</li>
+        </ul>
+        <p>Not sure which fits you? <a href="/internships/ai">Compare all five AI internships</a>.</p>'''),
+            ('skills', 'Skills you need for an AI engineer internship', '''
+        <ul>
+          <li><strong>Python and APIs:</strong> functions, classes, HTTP, JSON and environment variables for keys.</li>
+          <li><strong>LLM basics:</strong> calling a model API, prompts, system messages and structured (JSON) output.</li>
+          <li><strong>Tool calling:</strong> letting the model call your functions, then acting on the results.</li>
+          <li><strong>RAG (retrieval-augmented generation):</strong> splitting documents, embeddings, vector search
+          and answering only from retrieved text.</li>
+          <li><strong>Evals:</strong> a test set of questions with expected behaviour, run on every change.</li>
+          <li><strong>Guardrails and safety:</strong> input checks, prompt injection awareness and refusing
+          out-of-scope requests.</li>
+          <li><strong>Shipping:</strong> wrapping it in a small API or app, logging, and keeping cost and latency
+          in check.</li>
+        </ul>'''),
+            ('plan', 'A step-by-step plan to get an AI engineer internship', '''
+        <ol class="ig-steps">
+          <li><strong>Weeks 1–2: solid Python and APIs.</strong> If Python is new, start with the
+          <a href="/guides/how-to-get-a-python-internship">Python guide</a>.</li>
+          <li><strong>Weeks 2–4: your first LLM features.</strong> Make API calls, get structured output, and add one
+          tool the model can call.</li>
+          <li><strong>Weeks 4–8: build two or three projects.</strong> See the ideas below. Each one on GitHub with a
+          README, a demo video and its eval results.</li>
+          <li><strong>Measure, do not guess.</strong> Keep a small eval set for each project and report the score.
+          Interviewers love numbers.</li>
+          <li><strong>Share your work publicly.</strong> Post demos on LinkedIn and explain one design decision each
+          time.</li>
+          <li><strong>Weeks 8–12: apply widely and prepare for interviews.</strong></li>
+        </ol>'''),
+            ('projects', 'AI engineer projects that get you shortlisted', '''
+        <ul>
+          <li><strong>A support ticket triage agent:</strong> reads incoming tickets, calls tools to look up real
+          information, answers from policy documents with RAG, and is tested with evals and guardrails behind an
+          API.</li>
+          <li><strong>Question answering over your own documents:</strong> upload PDFs and get answers that cite the
+          passage they came from.</li>
+          <li><strong>An eval harness:</strong> a script that runs 30 to 50 test questions against your app and
+          reports accuracy, refusals and cost per answer.</li>
+        </ul>
+        <p>The first is the project interns build in SkillMe's <a href="/internships/ai-engineer">remote AI engineer
+        internship</a>, one reviewed milestone a week over four weeks. The second is close to the
+        <a href="/internships/generative-ai">generative AI internship</a>.</p>'''),
+            ('apply', 'Where to find and apply for AI engineer internships', '''
+        <ul>
+          <li><strong>LinkedIn Jobs and Wellfound:</strong> search "AI engineer intern", "LLM intern", "generative AI
+          intern" and "applied AI intern", and set alerts.</li>
+          <li><strong>AI startups:</strong> many are small and hire interns who can show a working LLM project. Send a
+          short note with your demo link.</li>
+          <li><strong>Product companies adding AI features:</strong> look for "AI" or "LLM" in software intern
+          descriptions, not only in titles.</li>
+          <li><strong>Open source:</strong> LLM tooling projects welcome small fixes and docs improvements.</li>
+          <li><strong>Project-based remote internships:</strong> such as SkillMe's
+          <a href="/internships/ai-engineer">AI engineer internship</a>, open to students worldwide.</li>
+        </ul>'''),
+            ('interview', 'AI engineer internship interview questions to prepare', '''
+        <ul>
+          <li>What is RAG, and when would you use it instead of fine-tuning?</li>
+          <li>What is an embedding, and how does vector search find relevant text?</li>
+          <li>How does tool (function) calling work?</li>
+          <li>How do you reduce hallucinations in an LLM app?</li>
+          <li>How would you measure whether a change made your app better or worse?</li>
+          <li>What is prompt injection, and how do you defend against it?</li>
+          <li>How would you keep the cost and latency of an LLM feature under control?</li>
+          <li>Walk me through one of your projects and its eval results.</li>
+        </ul>'''),
+            ('mistakes', 'Mistakes that cost students AI engineer internships', '''
+        <ul>
+          <li><strong>A demo with no evals.</strong> "It works on my examples" does not convince anyone; a score does.</li>
+          <li><strong>Leaking API keys.</strong> Keep keys in environment variables and never commit them.</li>
+          <li><strong>Only notebooks.</strong> Wrap at least one project in an API or app someone can use.</li>
+          <li><strong>No error handling.</strong> Models time out and return bad JSON; handle it.</li>
+          <li><strong>Skipping Python fundamentals.</strong> Interviews still test plain Python.</li>
+        </ul>'''),
+        ],
+        cta_title='Build an LLM agent in a remote internship',
+        cta_body="SkillMe's 4-week remote AI engineer internship has you build a tool-calling agent with RAG, evals and "
+                 'guardrails, one reviewed milestone a week, open to students worldwide. Top performers earn a stipend '
+                 'of {stipend}.',
+        faq=[
+            ('Can I get an AI engineer internship with no experience?',
+             'Yes, if you know Python. Two or three working LLM projects with evals and a demo are the evidence '
+             'employers look for, and a project-based remote AI internship is a quick way to build them.'),
+            ('What is the difference between an AI engineer and an ML engineer intern?',
+             'An AI engineer intern builds apps and agents on existing models, using APIs, tools, RAG and evals. An ML '
+             'engineer intern trains, evaluates and deploys models, with more statistics and model training.'),
+            ('Do I need machine learning maths for an AI engineer internship?',
+             'Not much. Strong Python, APIs and a clear way of testing quality matter more. Knowing what embeddings and '
+             'tokens are is enough to start.'),
+            ('Are there remote AI engineer internships?',
+             "Yes. Many AI startups work remotely, and SkillMe's AI engineer internship is fully remote and open to "
+             'students in any country.'),
+            ('Which programming language is best for an AI engineer internship?',
+             'Python. Most LLM libraries and examples use it first, although TypeScript is common for AI web apps.'),
+            ('How long does it take to get ready for an AI engineer internship?',
+             'With Python basics and steady practice, most students can build two or three LLM projects in 8 to 12 '
+             'weeks.'),
+        ],
+    ),
+    dict(
         slug='how-to-get-an-aws-internship',
         jump="See SkillMe's remote AWS internship",  # link to the track page, right under the short answer
         track='cloud-aws',  # the internship page this guide supports and links to

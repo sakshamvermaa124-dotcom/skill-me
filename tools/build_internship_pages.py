@@ -122,15 +122,21 @@ SEO = {
              'cover an Nginx gateway with Terraform, or a scheduled uptime monitor with a public status page.'),
         ]),
     'software-engineering': dict(
-        title='SDE Internship, Remote Worldwide (4 Weeks) | SkillMe',
-        description='Remote SDE internship, open worldwide. Build a tested backend service with a REST API, caching and CI.',
-        h1='SDE internship: remote software engineering in 4 weeks',
+        title='SDE Internship: Software Engineer Intern, Remote | SkillMe',
+        description='Remote SDE (software engineering) internship, open worldwide. Build a tested backend service with a REST API and CI.',
+        h1='SDE internship: a remote software engineering internship',
         answer="SkillMe's SDE internship is a 4-week remote software engineering internship, open worldwide. You "
                'build ShelfSpace, a layered backend service with data structures, a REST API, caching, tests and CI, '
                'one reviewed milestone a week, about {hours} hours each.',
         faq=[
             ('Is this SDE internship remote?',
              'Yes. It is a remote SDE internship open to students in any country, at about {hours} hours a week.'),
+            ('Is this a software engineering internship?',
+             'Yes. Companies call the same student role an SDE intern, a software engineer intern or a SWE intern. '
+             'Here you do that work: design a service, write tests, build a REST API and set up CI.'),
+            ('Can freshers apply for this software engineer internship?',
+             'Yes. Students and freshers in any country can apply. You need programming basics, which the 5-minute '
+             'screening quiz checks; no prior internship is needed.'),
             ('What do you build in this SDE internship?',
              'A backend service over four weeks: a domain model and service layer with unit tests, search and a REST '
              'API, persistence with caching and concurrency safety, then CI, logging and deployment readiness.'),
@@ -628,11 +634,11 @@ def head(title, description, canonical, graph):
 
 # Footer links worded the way people search, so every page links to every track with its keyword.
 FOOTER_LINKS = [
-    ('ai', 'AI internships'), ('cloud-aws', 'AWS internship'), ('python', 'Python internship'), ('data-science', 'Data science internship'),
-    ('full-stack-web-development', 'Web development internship'), ('react-frontend', 'React internship'),
-    ('nodejs-backend', 'Node.js internship'), ('ai-engineer', 'AI engineer internship'),
-    ('generative-ai', 'Generative AI internship'), ('machine-learning', 'Machine learning internship'),
-    ('software-engineering', 'SDE internship'), ('java-spring-boot', 'Java internship'),
+    ('software-engineering', 'SDE internship'), ('ai-engineer', 'AI engineer internship'), ('python', 'Python internship'),
+    ('full-stack-web-development', 'Web development internship'), ('ai', 'AI internships'), ('cloud-aws', 'AWS internship'),
+    ('data-science', 'Data science internship'), ('react-frontend', 'React internship'),
+    ('nodejs-backend', 'Node.js internship'), ('generative-ai', 'Generative AI internship'),
+    ('machine-learning', 'Machine learning internship'), ('java-spring-boot', 'Java internship'),
     ('cpp-dsa', 'DSA internship'), ('devops', 'DevOps internship'), ('flutter-app-development', 'Flutter internship'),
     ('cybersecurity', 'Cybersecurity internship'), ('sql-databases', 'SQL internship'),
     ('ui-ux-design', 'UI/UX design internship'), ('ai-product-management', 'AI product management internship'),
