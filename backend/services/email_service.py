@@ -152,14 +152,23 @@ async def get_quota_usage() -> list[dict]:
     usage = []
     for i, (user, _) in enumerate(_accounts()):
         # Rows with no smtp_account were sent before multi-account support existed, when the
-        # primary was the only account — count them against it.
-        account_match = "(smtp_account = ? OR smtp_account IS NULL)" if i == 0 else "smtp_account = ?"
+        # primary was the only account — count them against it. Two counts, not one with
+        # "smtp_account = ? OR smtp_account IS NULL": the OR made SQLite use the status index
+        # and read every sent email (14,160 Turso rows per call on 9 Dec, and this runs before
+        # every send). Each count below is a range on idx_email_logs_smtp_account
+        # (smtp_account, sent_at), so it reads only today's rows.
         try:
             row = await db.fetch_one(
-                f"SELECT COUNT(*) AS n FROM email_logs WHERE {account_match} AND status = 'sent' AND sent_at >= ?",
+                "SELECT COUNT(*) AS n FROM email_logs WHERE smtp_account = ? AND status = 'sent' AND sent_at >= ?",
                 (user, since),
             )
             used = int((row or {}).get("n", 0) or 0)
+            if i == 0:
+                legacy = await db.fetch_one(
+                    "SELECT COUNT(*) AS n FROM email_logs WHERE smtp_account IS NULL AND status = 'sent' AND sent_at >= ?",
+                    (since,),
+                )
+                used += int((legacy or {}).get("n", 0) or 0)
         except Exception as exc:
             logger.warning("Quota lookup failed for %s: %s", user, exc)
             used = 0
@@ -219,7 +228,7 @@ async def _maybe_send_quota_alerts() -> None:
             # Survive restarts: skip if an alert for this account already went out this quota day
             try:
                 prior = await db.fetch_one(
-                    "SELECT id FROM email_logs WHERE email_type = 'quota_alert' AND status = 'sent' "
+                    "SELECT id FROM email_logs WHERE email_type = 'quota_alert' AND +status = 'sent' "  # +: use the type index, not status (all sent mail)
                     "AND subject LIKE ? AND sent_at >= ? LIMIT 1",
                     (f"%{login}%", day),
                 )

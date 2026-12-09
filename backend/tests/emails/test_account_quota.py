@@ -239,3 +239,25 @@ async def test_fetch_credits_maps_api_key_to_smtp_login():
 
     await es._fetch_credits(Client(), "key")
     assert es._credits_left("primary@smtp-brevo.com") == 42
+
+
+@pytest.mark.asyncio
+async def test_local_count_reads_real_rows_and_legacy_rows_count_for_primary(monkeypatch):
+    """Against a real database: today's sent mail per account; rows from before multi-account
+    support (smtp_account NULL) count against the primary only; failed and older mail never."""
+    from db.database import db
+    from tests.conftest import test_db
+    monkeypatch.setattr(db, "fetch_one", test_db.fetch_one)
+    monkeypatch.setattr(es, "_refresh_credits", _no_refresh)
+    today = es._quota_day_start_utc()
+    yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d 12:00:00")
+    rows = [(PRIMARY[0], "sent", today), (PRIMARY[0], "sent", today), (None, "sent", today),
+            (EXTRA[0], "sent", today), (EXTRA[0], "failed", today), (None, "sent", yesterday),
+            (PRIMARY[0], "sent", yesterday)]
+    for acct, status, at in rows:
+        await test_db.execute(
+            "INSERT INTO email_logs (recipient_email, email_type, subject, status, smtp_account, sent_at) "
+            "VALUES ('x@example.com', 't', 's', ?, ?, datetime(?, '+1 minute'))", (status, acct, at))
+
+    used = {u["account"]: u["used_today"] for u in await es.get_quota_usage()}
+    assert used == {PRIMARY[0]: 3, EXTRA[0]: 1}
