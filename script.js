@@ -136,7 +136,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     fetchLiveFeed();
-    setInterval(() => { if (!document.hidden) fetchLiveFeed(); }, 60000);
+    setInterval(() => { if (!document.hidden) fetchLiveFeed(); }, 300000); // server caches 5 min
     if (!reduceMotion) setInterval(() => { if (!document.hidden) nextActivity(); }, 4500);
   })();
 

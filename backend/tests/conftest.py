@@ -262,6 +262,8 @@ def _reset_db():
     test_db.reset()
     from routes import admin as _admin_routes
     _admin_routes._analytics_cache.update(at=0.0, data=None)  # 60s cache must not leak between tests
+    from routes import students as _student_routes
+    _student_routes._public_cache.clear()  # 5-min homepage feed cache, same reason
     yield
 
 

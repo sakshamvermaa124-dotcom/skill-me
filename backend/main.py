@@ -18,7 +18,9 @@ from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 
 from config import settings
-from db.database import db
+from db.database import db, read_stats, _request_usage
+from middleware.auth import require_admin
+from fastapi import Depends
 from services.scheduler_service import scheduler_service
 from routes.admin import router as admin_router
 from routes.students import router as students_router
@@ -169,6 +171,28 @@ async def add_cache_control_header(request: Request, call_next):
         response.headers["Pragma"] = "no-cache"
         response.headers["Expires"] = "0"
     return response
+
+# Turso rows-read accounting per route (see db/database.py: ReadStats)
+@app.middleware("http")
+async def db_usage_middleware(request: Request, call_next):
+    acc = [0, 0, 0]  # rows_read, rows_written, statements
+    token = _request_usage.set(acc)
+    try:
+        return await call_next(request)
+    finally:
+        _request_usage.reset(token)
+        route = request.scope.get("route")
+        read_stats.record_route(f"{request.method} {getattr(route, 'path', None) or '(unmatched)'}", acc)
+
+
+@app.get("/api/admin/db-usage", include_in_schema=False)
+async def db_usage(reset: bool = False, top: int = 30, _: str = Depends(require_admin)):
+    """Rows read/written per route and per SQL statement since this process started (Turso bills reads)."""
+    snap = read_stats.snapshot(max(1, min(top, 200)))
+    if reset:
+        read_stats.reset()
+    return snap
+
 
 # Rate limiting
 app.state.limiter = limiter

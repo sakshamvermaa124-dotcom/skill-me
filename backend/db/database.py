@@ -5,8 +5,11 @@ Replaces aiosqlite with cloud-persistent storage so data survives redeployments.
 """
 
 import asyncio
+import contextvars
 import logging
+import re
 import threading
+import time
 from pathlib import Path
 from config import settings
 
@@ -18,6 +21,96 @@ except ImportError:
 logger = logging.getLogger("skillme.database")
 
 SCHEMA_PATH = Path(__file__).parent / "schema.sql"
+
+# ── Rows-read accounting ──────────────────────────────────────────
+# Turso bills (and on the free plan, blocks the whole account) by rows READ, i.e. rows a
+# query looks at, not rows it returns. Turso reports rows_read on every HTTP result, so we
+# total it per SQL statement and per API route, in memory, since this process started.
+# Read it at GET /api/admin/db-usage. The per-request accumulator is a list stored in a
+# ContextVar: asyncio.to_thread copies the context, and mutating the shared list (not
+# re-setting the var) is what lets worker threads add to the request's total.
+_request_usage: contextvars.ContextVar = contextvars.ContextVar("db_request_usage", default=None)
+HEAVY_STATEMENT_ROWS = 20_000  # log a warning when one statement reads more than this
+
+
+class ReadStats:
+    MAX_STATEMENTS = 400  # distinct SQL strings kept; the rest pool into "(other)"
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self.reset()
+
+    def reset(self):
+        with self._lock:
+            self.started = time.time()
+            self.total = [0, 0, 0]  # statements, rows_read, rows_written
+            self.by_sql: dict[str, list] = {}  # sql -> [calls, rows_read, rows_written, max_rows_read]
+            self.by_route: dict[str, list] = {}  # "GET /path" -> [requests, rows_read, rows_written, statements]
+
+    @staticmethod
+    def _key(sql: str) -> str:
+        return re.sub(r"\s+", " ", sql).strip()[:300]
+
+    def record_statement(self, sql: str, rows_read: int, rows_written: int) -> None:
+        acc = _request_usage.get()
+        if acc is not None:
+            acc[0] += rows_read
+            acc[1] += rows_written
+            acc[2] += 1
+        key = self._key(sql)
+        with self._lock:
+            self.total[0] += 1
+            self.total[1] += rows_read
+            self.total[2] += rows_written
+            row = self.by_sql.get(key)
+            if row is None:
+                if len(self.by_sql) >= self.MAX_STATEMENTS:
+                    key = "(other)"
+                row = self.by_sql.setdefault(key, [0, 0, 0, 0])
+            row[0] += 1
+            row[1] += rows_read
+            row[2] += rows_written
+            row[3] = max(row[3], rows_read)
+        if rows_read >= HEAVY_STATEMENT_ROWS:
+            logger.warning("Heavy query: %d rows read: %s", rows_read, key[:200])
+
+    def record_route(self, route: str, acc: list) -> None:
+        if not acc[2]:
+            return  # no database work (static files, cache hits)
+        with self._lock:
+            row = self.by_route.setdefault(route, [0, 0, 0, 0])
+            row[0] += 1
+            row[1] += acc[0]
+            row[2] += acc[1]
+            row[3] += acc[2]
+
+    def snapshot(self, top: int = 30) -> dict:
+        with self._lock:
+            hours = max((time.time() - self.started) / 3600, 1e-9)
+            routes_read = sum(r[1] for r in self.by_route.values())
+            sql = sorted(self.by_sql.items(), key=lambda kv: kv[1][1], reverse=True)[:top]
+            routes = sorted(self.by_route.items(), key=lambda kv: kv[1][1], reverse=True)[:top]
+            return {
+                "since_epoch": int(self.started),
+                "hours": round(hours, 2),
+                "statements": self.total[0],
+                "rows_read": self.total[1],
+                "rows_written": self.total[2],
+                "rows_read_per_hour": int(self.total[1] / hours),
+                # Reads outside any HTTP request: scheduled jobs (outbox, reminders) and startup.
+                "rows_read_background": self.total[1] - routes_read,
+                "top_routes": [
+                    {"route": k, "requests": v[0], "rows_read": v[1], "rows_written": v[2],
+                     "avg_rows_read": v[1] // max(v[0], 1), "statements": v[3]}
+                    for k, v in routes],
+                "top_queries": [
+                    {"sql": k, "calls": v[0], "rows_read": v[1], "rows_written": v[2],
+                     "avg_rows_read": v[1] // max(v[0], 1), "max_rows_read": v[3]}
+                    for k, v in sql],
+            }
+
+
+read_stats = ReadStats()
 
 
 class Database:
@@ -249,6 +342,9 @@ class Database:
             "CREATE UNIQUE INDEX IF NOT EXISTS ux_enrollments_one_active ON enrollments(student_id) WHERE status != 'dropped'",
             "CREATE INDEX IF NOT EXISTS idx_payments_student_status ON payments(student_id, status)",
             "CREATE INDEX IF NOT EXISTS idx_submissions_student_status_week ON submissions(student_id, status, week)",
+            # Homepage feed + wall of work: newest approved submissions. Without it each call
+            # sorted every approved submission (~3,200 Turso rows read per query, 9 Dec).
+            "CREATE INDEX IF NOT EXISTS idx_submissions_status_shown ON submissions(status, COALESCE(reviewed_at, submitted_at))",
             "CREATE INDEX IF NOT EXISTS idx_students_is_test ON students(is_test)",
             "CREATE INDEX IF NOT EXISTS idx_otp_email_used ON otp_tokens(email, used)",
             # Activation v14: additive tables only
@@ -402,6 +498,11 @@ class Database:
                 msg = (r.get("error") or {}).get("message", "unknown error")
                 raise RuntimeError(f"Turso query failed: {msg}")
             result = r["response"].get("result", {})
+            try:
+                read_stats.record_statement(queries[i][0], int(result.get("rows_read") or 0),
+                                            int(result.get("rows_written") or 0))
+            except Exception:  # accounting must never break a query
+                pass
             cols = [c["name"] for c in result.get("cols", [])]
             rows = [
                 dict(zip(cols, [self._coerce_hrana_value(v) for v in row]))

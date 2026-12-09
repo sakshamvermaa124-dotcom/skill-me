@@ -5,6 +5,7 @@ Public endpoints for student applications, status checks, and LinkedIn task subm
 
 import logging
 import re
+import time
 
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends
 from fastapi.responses import JSONResponse, Response
@@ -683,9 +684,32 @@ _LINKEDIN_POST_RE = re.compile(
 )
 
 
+# Public homepage feeds are read by every visitor (the activity feed re-polls every minute),
+# and each call scans thousands of rows. Turso bills per row read, so successful answers are
+# kept in memory for a few minutes: database reads then stay flat however many people visit.
+_PUBLIC_CACHE_TTL = 300  # seconds: the "recently approved" list, so "5m ago" stays honest
+_SLOW_CACHE_TTL = 1800   # seconds: counts and the wall, which change a few times a day
+_public_cache: dict = {}
+
+
+def _cache_get(key, ttl: int = _PUBLIC_CACHE_TTL):
+    hit = _public_cache.get(key)
+    if hit and time.monotonic() - hit[0] < ttl:
+        return hit[1]
+    return None
+
+
+def _cache_put(key, value):
+    _public_cache[key] = (time.monotonic(), value)
+    return value
+
+
 @router.get("/wall", summary="Wall of work: latest approved LinkedIn posts, one per student")
 async def get_wall_of_work(limit: int = 12):
     limit = max(1, min(limit, 30))
+    cached = _cache_get(("wall", limit), _SLOW_CACHE_TTL)
+    if cached is not None:
+        return cached
     try:
         rows = await db.fetch_all(
             """SELECT s.student_id, s.week, s.linkedin_url, s.reviewed_at,
@@ -717,7 +741,7 @@ async def get_wall_of_work(limit: int = 12):
         })
         if len(posts) >= limit:
             break
-    return {"posts": posts}
+    return _cache_put(("wall", limit), {"posts": posts})
 
 
 @router.get("/public-activity", summary="Get live public proof-of-work activity feed")
@@ -743,17 +767,32 @@ async def get_public_activity():
             return f"{minutes // 60}h ago"
         return f"{minutes // (60 * 24)}d ago"
 
+    cached = _cache_get("public-activity")
+    if cached is not None:
+        return cached
     try:
-        db_approved = await db.fetch_one("SELECT count(id) as count FROM submissions WHERE status = 'approved'")
-        db_students = await db.fetch_one("SELECT count(id) as count FROM students")
-        db_certs = await db.fetch_one("SELECT count(id) as count FROM certificates")
-        db_colleges = await db.fetch_one("SELECT count(DISTINCT college) as count FROM students WHERE college IS NOT NULL AND TRIM(college) != ''")
-        db_review = await db.fetch_one(
-            """SELECT AVG((julianday(reviewed_at) - julianday(submitted_at)) * 24) AS hours
-               FROM submissions
-               WHERE status = 'approved' AND reviewed_at IS NOT NULL
-                 AND julianday('now') - julianday(reviewed_at) <= 30"""
-        )
+        # The counts look at every student / approved submission (~6,700 Turso rows read in
+        # production on 9 Dec), so they get the longer cache; the list below stays fresh.
+        stats = _cache_get("public-stats", _SLOW_CACHE_TTL)
+        if stats is None:
+            db_approved = await db.fetch_one("SELECT count(id) as count FROM submissions WHERE status = 'approved'")
+            db_students = await db.fetch_one("SELECT count(id) as count FROM students")
+            db_certs = await db.fetch_one("SELECT count(id) as count FROM certificates")
+            db_colleges = await db.fetch_one("SELECT count(DISTINCT college) as count FROM students WHERE college IS NOT NULL AND TRIM(college) != ''")
+            db_review = await db.fetch_one(
+                """SELECT AVG((julianday(reviewed_at) - julianday(submitted_at)) * 24) AS hours
+                   FROM submissions
+                   WHERE status = 'approved' AND reviewed_at IS NOT NULL
+                     AND julianday('now') - julianday(reviewed_at) <= 30"""
+            )
+            hours = db_review["hours"] if db_review else None
+            stats = _cache_put("public-stats", {
+                "total_submissions_approved": db_approved["count"] if db_approved else 0,
+                "total_students": db_students["count"] if db_students else 0,
+                "total_certificates": db_certs["count"] if db_certs else 0,
+                "total_colleges": db_colleges["count"] if db_colleges else 0,
+                "avg_review_hours": round(float(hours), 1) if hours is not None else None,
+            })
 
         activities = []
         recent_subs = await db.fetch_all(
@@ -762,7 +801,7 @@ async def get_public_activity():
                FROM submissions s
                JOIN students st ON s.student_id = st.id
                WHERE s.status = 'approved'
-               ORDER BY s.reviewed_at DESC LIMIT 12"""
+               ORDER BY COALESCE(s.reviewed_at, s.submitted_at) DESC LIMIT 12"""
         )
         for sub in recent_subs:
             fname = (sub["first_name"] or "").strip()
@@ -792,19 +831,12 @@ async def get_public_activity():
                 "verified": True
             })
 
-        hours = db_review["hours"] if db_review else None
-        return {
+        return _cache_put("public-activity", {
             "status": "success",
-            "stats": {
-                "total_submissions_approved": db_approved["count"] if db_approved else 0,
-                "total_students": db_students["count"] if db_students else 0,
-                "total_certificates": db_certs["count"] if db_certs else 0,
-                "total_colleges": db_colleges["count"] if db_colleges else 0,
-                "avg_review_hours": round(float(hours), 1) if hours is not None else None,
-            },
+            "stats": stats,
             "activities": activities,
             "timestamp": datetime.datetime.utcnow().isoformat()
-        }
+        })
     except Exception as e:
         logger.warning("public-activity failed: %s", e)
         return {"status": "unavailable", "stats": None, "activities": []}
