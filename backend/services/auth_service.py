@@ -168,9 +168,12 @@ async def verify_otp(email: str, otp: str) -> Optional[str]:
                   s.id AS student_id, s.email AS student_email
            FROM otp_tokens o
            JOIN students s ON lower(s.email) = o.email
-           WHERE o.email = ? AND o.used = 0
+           WHERE o.email = ? AND lower(s.email) = ? AND o.used = 0
            ORDER BY o.created_at DESC, o.id DESC, s.id DESC LIMIT 1""",
-        (email,),
+        # The email is given to the students side too: with only the join, production's
+        # planner walked all of idx_students_email_lower (2,260 Turso rows per login, 9 Dec);
+        # with it, a SEARCH on that index (checked with EXPLAIN QUERY PLAN on production).
+        (email, email),
     )
     if not row:
         return None
