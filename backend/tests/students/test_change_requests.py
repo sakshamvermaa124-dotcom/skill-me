@@ -304,6 +304,27 @@ class TestReminders:
             assert await reminder_service.get_inactive_students() == []
 
     @pytest.mark.asyncio
+    async def test_recent_reminder_cooldown(self, client):
+        """Only a *sent* task_reminder inside the cooldown blocks a new one; other mail never does."""
+        from services import reminder_service
+        sid, bid = await _intern(start_offset=-12)
+        await test_db.execute("UPDATE enrollments SET joined_at = ? WHERE batch_id = ?", (_day(-12) + " 09:00:00", bid))
+
+        async def log(email_type, status, days_ago, to="test@example.com"):
+            await test_db.execute(
+                "INSERT INTO email_logs (recipient_email, email_type, subject, status, sent_at) "
+                "VALUES (?, ?, 's', ?, datetime('now', ?))", (to, email_type, status, f"-{days_ago} days"))
+
+        with patch.object(reminder_service, "db", test_db):
+            await log("offer_letter", "sent", 1)        # other email types don't count
+            await log("task_reminder", "failed", 1)     # a failed reminder doesn't count
+            await log("task_reminder", "sent", 10)      # outside the 7-day cooldown
+            await log("task_reminder", "sent", 1, to="someone-else@example.com")
+            assert [r["student_id"] for r in await reminder_service.get_inactive_students()] == [sid]
+            await log("task_reminder", "sent", 2)       # inside the cooldown: skipped
+            assert await reminder_service.get_inactive_students() == []
+
+    @pytest.mark.asyncio
     async def test_later_start_resets_inactivity_clock(self, client):
         from services import reminder_service
         sid, bid = await _intern(start_offset=-1)

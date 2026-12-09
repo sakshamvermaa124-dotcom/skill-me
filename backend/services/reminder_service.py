@@ -72,12 +72,15 @@ async def get_inactive_students() -> list[dict]:
           AND (e.reminders_paused_until IS NULL
                OR julianday(e.reminders_paused_until) <= julianday('now'))
           -- Cooldown: no reminder sent in last M days
-          AND NOT EXISTS (
-              SELECT 1 FROM email_logs el
-              WHERE el.recipient_email = s.email
-                AND el.email_type = 'task_reminder'
-                AND el.status = 'sent'
+          -- Uncorrelated on purpose: built ONCE from task_reminder rows (idx_email_logs_type).
+          -- The old per-student NOT EXISTS walked every 'sent' email for every student:
+          -- ~20-29M Turso rows read per run (Turso usage API, 6-9 Dec, 10:00 IST hour).
+          AND s.email NOT IN (
+              SELECT el.recipient_email FROM email_logs el
+              WHERE el.email_type = 'task_reminder'
+                AND +el.status = 'sent'  -- unary + stops SQLite picking the status index (all sent mail)
                 AND el.sent_at > datetime('now', ?)
+                AND el.recipient_email IS NOT NULL
           )
           -- Do not send if 4 weeks (28 days) have already ended
           AND julianday('now') - julianday(COALESCE(b.start_date, e.joined_at)) <= 28
