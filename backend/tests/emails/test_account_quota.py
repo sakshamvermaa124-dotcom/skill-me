@@ -261,3 +261,33 @@ async def test_local_count_reads_real_rows_and_legacy_rows_count_for_primary(mon
 
     used = {u["account"]: u["used_today"] for u in await es.get_quota_usage()}
     assert used == {PRIMARY[0]: 3, EXTRA[0]: 1}
+
+
+@pytest.mark.asyncio
+async def test_send_path_skips_db_count_when_brevo_credits_are_known(monkeypatch):
+    """Per-send account choice trusts Brevo's fresh counter and doesn't count email_logs."""
+    from db.database import db
+    calls = []
+
+    async def counting_fetch_one(query, params):
+        calls.append(query)
+        return {"n": 999}
+    monkeypatch.setattr(db, "fetch_one", counting_fetch_one)
+    monkeypatch.setattr(es, "_refresh_credits", _no_refresh)
+    _set_credits(PRIMARY[0], 0)
+    _set_credits(EXTRA[0], 50)
+
+    assert await es._ordered_accounts() == [EXTRA]
+    assert calls == []
+    # The admin view still shows our own count.
+    usage = {u["account"]: u for u in await es.get_quota_usage()}
+    assert usage[EXTRA[0]]["used_today"] == 999 and calls
+
+
+@pytest.mark.asyncio
+async def test_send_path_still_counts_when_brevo_credits_are_unknown(monkeypatch):
+    monkeypatch.setattr(es, "_refresh_credits", _no_refresh)
+    _db_usage(monkeypatch, {PRIMARY[0]: 295, EXTRA[0]: 10})
+    _set_credits(EXTRA[0], 50)  # only EXTRA has a Brevo number; PRIMARY falls back to the count
+
+    assert await es._ordered_accounts() == [EXTRA]

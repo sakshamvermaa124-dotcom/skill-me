@@ -144,13 +144,30 @@ def _adjust_credits(login: str, delta: int) -> None:
         _credits[login] = (entry[0] + delta, entry[1])
 
 
-async def get_quota_usage() -> list[dict]:
-    """Per-account quota state (for account selection and the admin view)."""
+async def get_quota_usage(local_counts: bool = True) -> list[dict]:
+    """Per-account quota state (for account selection and the admin view).
+
+    local_counts=False (the per-send callers) skips our own email_logs count for accounts whose
+    Brevo credit counter is known: Brevo's number decides exhaustion anyway, and the count ran
+    before every send (51 calls in 20 min on 9 Dec). used_today is then None for that account."""
     from db.database import db
     await _refresh_credits()
     since = _quota_day_start_utc()
     usage = []
     for i, (user, _) in enumerate(_accounts()):
+        credits = _credits_left(user)
+        if not local_counts and credits is not None:
+            usage.append({
+                "account": user,
+                "used_today": None,
+                "limit": settings.smtp_daily_limit,
+                "daily_credits": settings.brevo_daily_credits,
+                "brevo_credits_left": credits,
+                "credits_left": credits,
+                "credits_source": "brevo",
+                "exhausted": credits <= 0,
+            })
+            continue
         # Rows with no smtp_account were sent before multi-account support existed, when the
         # primary was the only account — count them against it. Two counts, not one with
         # "smtp_account = ? OR smtp_account IS NULL": the OR made SQLite use the status index
@@ -172,7 +189,6 @@ async def get_quota_usage() -> list[dict]:
         except Exception as exc:
             logger.warning("Quota lookup failed for %s: %s", user, exc)
             used = 0
-        credits = _credits_left(user)
         # Brevo's counter wins when we have it; our own count is only the fallback.
         exhausted = credits <= 0 if credits is not None else used >= settings.smtp_daily_limit
         usage.append({
@@ -219,7 +235,7 @@ async def _maybe_send_quota_alerts() -> None:
         from db.database import db
         day = _quota_day_start_utc()
         cap = settings.brevo_daily_credits
-        usage = await get_quota_usage()
+        usage = await get_quota_usage(local_counts=False)
         for u in usage:
             login = u["account"]
             if (login, day) in _alerted or cap - u["credits_left"] < settings.quota_alert_threshold * cap:
@@ -278,7 +294,7 @@ async def _ordered_accounts() -> list[tuple[str, str]]:
     accounts = _accounts()
     if not accounts:
         return []
-    exhausted = {u["account"] for u in await get_quota_usage() if u["exhausted"]}
+    exhausted = {u["account"] for u in await get_quota_usage(local_counts=False) if u["exhausted"]}
     usable = [a for a in accounts if a[0] not in exhausted]
     return ([a for a in usable if not _is_refused_today(a[0])]
             + [a for a in usable if _is_refused_today(a[0])])

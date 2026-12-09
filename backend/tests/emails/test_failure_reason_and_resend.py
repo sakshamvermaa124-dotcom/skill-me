@@ -28,7 +28,7 @@ def _reset_state(monkeypatch):
 
     monkeypatch.setattr(es, "_refresh_credits", _no_refresh)
 
-    async def _no_usage():
+    async def _no_usage(local_counts: bool = True):
         return [{"account": a[0], "exhausted": False, "credits_left": 100} for a in [PRIMARY, EXTRA]]
 
     monkeypatch.setattr(es, "get_quota_usage", _no_usage)
