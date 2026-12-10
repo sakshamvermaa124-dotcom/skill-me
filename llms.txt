@@ -50,6 +50,10 @@ Each track has its own page with the weekly milestones, the project built, and a
 - [How to get a DevOps internship in 2026: a students' guide](https://www.skill-me-intern.in/guides/how-to-get-a-devops-internship): How students get a DevOps internship in 2026: Linux, Git, Docker and CI/CD skills, 3 projects to build, where to apply and interview questions.
 - [What is an SDE internship, and how do you get one?](https://www.skill-me-intern.in/guides/what-is-an-sde-internship): SDE intern means Software Development Engineer intern. See what SDE interns do each day, the skills you need and how to land one in 2026.
 - [How to get a QA internship in 2026: a software testing guide](https://www.skill-me-intern.in/guides/how-to-get-a-qa-internship): How students get a QA or software testing internship: test design, bug reports, Playwright or Selenium, API testing, projects and interview questions.
+
+### Reports
+
+- [What students search for when they look for a remote internship (2026 data)](https://www.skill-me-intern.in/reports/remote-internship-search-trends-2026): Real Google search data from 94 countries: the words students use to find remote internships, what they click, and how it differs by country. Free to reuse with a link (CC BY 4.0).
 <!-- END internship pages -->
 ## Key Differentiators & Value Proposition
 

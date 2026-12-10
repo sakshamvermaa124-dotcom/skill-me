@@ -13,6 +13,10 @@ node_modules/
 .venv/
 .pytest_cache/
 
+# Private owner notes (also gitignored; listed here so a CLI deploy never uploads them)
+interview-prep/
+outreach/
+
 # Repo/agent config
 CLAUDE.md
 .agents/

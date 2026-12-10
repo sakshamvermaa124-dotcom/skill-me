@@ -26,6 +26,7 @@ import sys
 from datetime import date
 
 from internship_guides import GUIDES
+import search_report as R
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = 'https://www.skill-me-intern.in'
@@ -1126,6 +1127,7 @@ def render_hub(tracks, curriculum):
         '\n    <section class="section ip-section" aria-labelledby="guides-title">\n      <div class="container">\n'
         '        <h2 class="h2" id="guides-title">Internship guides</h2>\n        <ul class="ip-links" role="list">'
         + ''.join(f'<li><a href="/guides/{g["slug"]}">{esc(g["h1"])}</a></li>' for g in GUIDES)
+        + f'<li><a href="/reports/{R.SLUG}">Search data: {esc(REPORT_H1[0].lower() + REPORT_H1[1:])}</a></li>'
         + '</ul>\n      </div>\n    </section>\n')
     by_cat = {c: [t for t in tracks if CATEGORY.get(t['quiz'], 'systems') == c] for c in CATEGORY_ORDER}
     chips = f'<button type="button" class="chip ih-chip" data-category="all" aria-pressed="true">All <span class="ih-chip-n mono">{len(tracks)}</span></button>'
@@ -1431,6 +1433,287 @@ def render_guide(g, track):
     return ''.join(p)
 
 
+# ── search-data report ───────────────────────────────────────────────────────
+
+REPORT_DIR = os.path.join(ROOT, 'reports')
+REPORT_TITLE = 'Remote Internship Search Trends 2026: Real Data | SkillMe'
+REPORT_H1 = 'What students search for when they look for a remote internship (2026 data)'
+REPORT_DESC = ('Real Google search data from 94 countries: the words students use to find remote internships, '
+               'what they click, and how it differs by country.')
+
+
+def report_url():
+    return f'{SITE}/reports/{R.SLUG}'
+
+
+def pct(part, whole, digits=1):
+    return f'{100 * part / whole:.{digits}f}%' if whole else '0%'
+
+
+def bar_table(caption, head_cols, rows, note=''):
+    """A chart that is also a table: one column carries a bar scaled to the largest value, every value is
+    printed as text, and the caption says what is measured. rows: [(label, bar_value, bar_text, *extra_cells)]."""
+    top = max(r[1] for r in rows) or 1
+    body = ''.join(
+        f'<tr><th scope="row">{esc(r[0])}</th>'
+        f'<td class="rp-barcell"><span class="rp-bar" style="--f:{max(0.015, r[1] / top):.3f}" aria-hidden="true"></span>'
+        f'<span class="rp-val mono">{esc(r[2])}</span></td>'
+        + ''.join(f'<td class="mono">{esc(c)}</td>' for c in r[3:]) + '</tr>'
+        for r in rows)
+    ths = ''.join(f'<th scope="col">{esc(h)}</th>' for h in head_cols)
+    foot = f'<p class="rp-note">{note}</p>' if note else ''
+    return (f'\n        <figure class="rp-chart"><figcaption>{caption}</figcaption>'
+            f'<div class="rp-scroll"><table class="rp-table"><thead><tr>{ths}</tr></thead><tbody>{body}</tbody></table></div>{foot}</figure>')
+
+
+def report_sections():
+    # Rates and shares only: the report shows how students search, not how big SkillMe's traffic is.
+    T = R.TOTALS
+    imp = T['impressions']
+    share = lambda i: pct(i, imp)
+    all_ctr = pct(T['clicks'], imp)
+    remote = next(w for w in R.WORDS if w[0] == 'remote')
+    ww = next(w for w in R.WORDS if w[0].startswith('worldwide'))
+    stip = next(w for w in R.WORDS if w[0].startswith('with stipend'))
+    india = R.COUNTRIES[0]
+    rest_i, rest_c = imp - india[1], T['clicks'] - india[2]
+    mob, desk = R.DEVICES[0], R.DEVICES[1]
+    short_i = sum(i for b, n, i in R.LENGTH[:3])
+    sde = sum(i for s, i, _ in R.MEANING if 'sde' in s)
+
+    words = bar_table(
+        'Words students added to their search, by share of impressions (how often Google showed SkillMe for them)',
+        ('Word in the search', 'Share of impressions', 'Click rate'),
+        [(w, i, share(i), pct(c, i)) for w, n, i, c in R.WORDS],
+        f'Click rate = clicks ÷ impressions. Across all searches it was {all_ctr}. A search can contain more than one of these words.')
+    worldwide = bar_table(
+        'Searches that included “worldwide”, by click rate',
+        ('Search', 'Click rate', 'Avg. position'),
+        [(s, c / i, pct(c, i), f'{p:.1f}') for s, i, c, p in sorted(R.WORLDWIDE, key=lambda r: -r[2] / r[1])])
+    stipend = bar_table(
+        'Stipend searches where SkillMe already ranked on page 1',
+        ('Search', 'Share of impressions', 'Click rate', 'Avg. position'),
+        [(s, i, share(i), pct(c, i), f'{p:.1f}') for s, i, c, p in R.STIPEND])
+    meaning = bar_table(
+        '“What does this title mean?” searches, by share of impressions',
+        ('Search', 'Share of impressions', 'Avg. position'),
+        [(s, i, share(i), f'{p:.1f}') for s, i, p in R.MEANING])
+    countries = bar_table(
+        f'The {len(R.COUNTRIES)} countries with the most impressions (of {T["countries"]} in total)',
+        ('Country', 'Share of impressions', 'Click rate', 'Avg. position'),
+        [(n, i, share(i), pct(c, i), f'{p:.1f}') for n, i, c, p in R.COUNTRIES])
+    length = bar_table(
+        'How long the searches were, by share of impressions',
+        ('Length', 'Share of impressions'),
+        [(b, i, share(i)) for b, n, i in R.LENGTH],
+        'Most of the “7 or more” share comes from a single 12-word search about Spring Boot internships.')
+    devices = bar_table(
+        'Device, by share of impressions',
+        ('Device', 'Share of impressions', 'Share of clicks', 'Click rate'),
+        [(n, i, share(i), pct(c, T['clicks']), pct(c, i)) for n, i, c in R.DEVICES])
+    fields = bar_table(
+        'Field named in the search, by share of impressions',
+        ('Field', 'Share of impressions', 'Click rate'),
+        [(f, i, share(i), pct(c, i)) for f, n, i, c in R.FIELDS],
+        'These numbers show where Google chose to show SkillMe, which depends on the pages SkillMe has. '
+        'They are not a ranking of which fields are most popular overall.')
+
+    return [
+        ('words', 'Students search for “remote”, not “online” or “virtual”', f"""
+        <p>“Remote” appeared in <strong>{remote[1]} of the {T['searches']} different search phrases</strong> and
+        <strong>{share(remote[2])} of all impressions</strong>. “Online” appeared in 14 phrases and
+        “virtual” in only 2. If you are looking for an internship you can do from home, search
+        <em>remote</em> plus the field, for example “remote python internship”.</p>{words}"""),
+        ('worldwide', 'Adding “worldwide” got the most clicks', f"""
+        <p>Searches with “worldwide”, “international” or “global” were clicked <strong>{pct(ww[3], ww[2])}</strong> of the
+        time, against <strong>{all_ctr}</strong> for all searches, more than five times as often. Many of these students
+        are likely outside the big job markets and want to know up front that they are allowed to apply.</p>{worldwide}
+        <p>One caution: SkillMe’s page titles say “Remote Worldwide”, so these searches matched them word for word.
+        Part of the high click rate comes from that exact match.</p>"""),
+        ('stipend', 'Stipend searches were common but rarely clicked', f"""
+        <p>{stip[1]} different phrases asked for a stipend or a paid internship, <strong>{share(stip[2])} of all
+        impressions</strong>. But only <strong>{pct(stip[3], stip[2])}</strong> were clicked, even where SkillMe ranked
+        in the top 5. This data cannot say why. A likely reason is that students have learned to be careful with
+        “paid internship” offers and compare several results before clicking one.</p>{stipend}
+        <p><strong>Tip for students:</strong> before you apply anywhere, check who actually receives the stipend,
+        how much it is and when it is paid. At SkillMe, for example, top performers earn up to $100 a month.
+        It is not paid to every intern.</p>"""),
+        ('meaning', 'Many students first need to know what a job title means', f"""
+        <p>{R.MEANING_TOTAL[0]} phrases asked what a title means, such as “full form” or “what is”. Together they made up
+        <strong>{share(R.MEANING_TOTAL[1])} of all impressions</strong> and got no clicks. Google usually answers them on the
+        results page. <strong>{pct(sde, R.MEANING_TOTAL[1], 0)}</strong> of them were about one title:
+        <strong>SDE intern</strong>.</p>{meaning}
+        <p>SDE means <strong>Software Development Engineer</strong>, and SWE means <strong>Software Engineer</strong>.
+        An SDE intern and an SWE intern do the same kind of work. Our guide
+        <a href="/guides/what-is-an-sde-internship">What is an SDE internship, and how do you get one?</a> explains
+        what the job involves.</p>"""),
+        ('countries', 'Students outside India clicked more than twice as often', f"""
+        <p>Searches came from <strong>{T['countries']} countries</strong>. India gave <strong>{share(india[1])} of
+        impressions</strong> but a click rate of <strong>{pct(india[2], india[1])}</strong>. The other
+        {T['countries'] - 1} countries together clicked <strong>{pct(rest_c, rest_i)}</strong> of the time. Nigeria
+        ({pct(10, 73)}), Pakistan ({pct(10, 70)}) and Egypt ({pct(4, 23)}) were highest. Indian results pages carry many
+        large job boards, which likely explains the gap. In the United States, SkillMe’s average position was
+        {R.COUNTRIES[1][3]}, which is page 2, so there were no clicks.</p>{countries}"""),
+        ('length', 'Most searches are four words or fewer', f"""
+        <p>Searches of four words or fewer made up <strong>{pct(short_i, imp, 0)}</strong> of impressions,
+        for example “aws internship” or “remote qa internship”. Students add one word for what they need, such as
+        remote, stipend or worldwide, and rarely more.</p>{length}"""),
+        ('devices', 'Phone and laptop are split almost evenly', f"""
+        <p>Phones gave {pct(mob[1], imp, 0)} of impressions and laptops {pct(desk[1], imp, 0)}, and each brought exactly
+        half of the clicks. Students search on both, so an internship page has to work well on a small screen.</p>{devices}"""),
+        ('fields', 'Which fields showed up', f"""
+        <p>AWS and SDE had the largest share of impressions. DevOps and cybersecurity got the most clicks for their size.</p>{fields}"""),
+        ('method', 'How we collected this data', f"""
+        <ul>
+          <li><strong>Source:</strong> Google Search Console for skill-me-intern.in, web search only.</li>
+          <li><strong>Period:</strong> {nice_date(R.PERIOD[0])} to {nice_date(R.PERIOD[1])} ({T['days']} days).</li>
+          <li><strong>Filter:</strong> we removed every search containing our name, so the numbers show how students
+          search, not how they look for SkillMe.</li>
+          <li><strong>Coverage:</strong> {T['searches']} different search phrases from {T['countries']} countries.
+          We publish shares and rates rather than raw counts.</li>
+          <li><strong>An impression</strong> is one time Google showed a SkillMe page in a student’s results.
+          <strong>Click rate</strong> is clicks divided by impressions. <strong>Average position</strong> is where the
+          page appeared, 1 being the top.</li>
+        </ul>
+        <p><strong>Limits.</strong> This is one website’s data. A search only appears here if Google showed SkillMe for
+        it, so the numbers depend on which pages SkillMe has and how well they rank. They show how students search,
+        not how many students search in total. Some rows rest on small numbers, and Google leaves out some rare
+        searches to protect privacy.</p>
+        <p><strong>Reusing this data.</strong> You may quote these numbers and tables, with a link to this page as
+        the source (<a href="https://creativecommons.org/licenses/by/4.0/" rel="license">CC BY 4.0</a>). Cite it as:
+        <em>SkillMe, “What students search for when they look for a remote internship (2026 data)”,
+        {report_url()}</em>.</p>"""),
+    ]
+
+
+REPORT_FAQ = [
+    ('What is the best way to search for a remote internship?',
+     'Use three or four words: “remote”, the field and “internship”, for example “remote python internship”. If you '
+     'live outside the big job markets, add “worldwide” or “international” to find programmes that accept students from any country.'),
+    ('Are remote internships with a stipend real?',
+     'Some are. Before you apply, check who receives the stipend, how much it is and when it is paid. Many programmes, '
+     'SkillMe included, pay a stipend only to top performers, so read the terms before you count on it.'),
+    ('What does SDE intern mean?',
+     'SDE stands for Software Development Engineer. An SDE intern is a student who writes, tests and ships code on a '
+     'software team for a fixed period. SWE intern (software engineering intern) means the same kind of role.'),
+    ('Where does this data come from?',
+     f'From Google Search Console for skill-me-intern.in over {R.TOTALS["days"]} days ({nice_date(R.PERIOD[0])} to '
+     f'{nice_date(R.PERIOD[1])}), with searches containing our name removed. It covers {R.TOTALS["searches"]} '
+     f'different search phrases from {R.TOTALS["countries"]} countries.'),
+    ('Can I use these numbers in my article or college newsletter?',
+     'Yes. Quote the numbers and tables with a link to this page as the source (CC BY 4.0).'),
+]
+
+
+def render_report():
+    canonical = report_url()
+    sections = report_sections()
+    T = R.TOTALS
+    graph = [
+        breadcrumbs(('SkillMe', SITE + '/'), ('Internships', url_for()), (REPORT_H1, canonical)),
+        {
+            '@type': 'Article',
+            '@id': canonical + '#article',
+            'headline': REPORT_H1,
+            'description': REPORT_DESC,
+            'url': canonical,
+            'mainEntityOfPage': canonical,
+            'datePublished': R.PUBLISHED,
+            'dateModified': R.UPDATED,
+            'author': ORG,
+            'publisher': ORG,
+        },
+        {
+            '@type': 'Dataset',
+            '@id': canonical + '#dataset',
+            'name': 'Remote internship search data 2026 (SkillMe, Google Search Console)',
+            'description': (f'Aggregated Google Search Console data for skill-me-intern.in, {nice_date(R.PERIOD[0])} to '
+                            f'{nice_date(R.PERIOD[1])}, brand searches removed: the words students use in remote '
+                            f'internship searches, click rates, countries, devices and search length, as shares '
+                            f'and rates. {T["searches"]} search phrases from {T["countries"]} countries.'),
+            'url': canonical,
+            'creator': ORG,
+            'license': 'https://creativecommons.org/licenses/by/4.0/',
+            'isAccessibleForFree': True,
+            'temporalCoverage': f'{R.PERIOD[0]}/{R.PERIOD[1]}',
+            'variableMeasured': ['impressions', 'clicks', 'click-through rate', 'average position'],
+            'keywords': ['remote internship', 'internship search', 'stipend', 'students', 'Google Search Console'],
+        },
+        {
+            '@type': 'FAQPage',
+            '@id': canonical + '#faq',
+            'mainEntity': [{'@type': 'Question', 'name': q, 'acceptedAnswer': {'@type': 'Answer', 'text': a}}
+                           for q, a in REPORT_FAQ],
+        },
+    ]
+    stats = [(str(T['countries']), 'countries'), (str(T['searches']), 'search phrases'),
+             (pct(next(w for w in R.WORDS if w[0].startswith('worldwide'))[3], next(w for w in R.WORDS if w[0].startswith('worldwide'))[2]), 'click rate with “worldwide”'),
+             (f'{T["days"]} days', f'to {nice_date(R.PERIOD[1])}')]
+    stat_html = ''.join(f'<div class="rp-stat"><span class="rp-stat-n mono">{esc(n)}</span><span class="rp-stat-l">{esc(l)}</span></div>'
+                        for n, l in stats)
+    toc = ''.join(f'<li><a href="#{sid}">{esc(h2)}</a></li>' for sid, h2, _ in sections)
+    remote = next(w for w in R.WORDS if w[0] == 'remote')
+    ww = next(w for w in R.WORDS if w[0].startswith('worldwide'))
+    india = R.COUNTRIES[0]
+    answer = (f'Students search in short phrases built around “remote” (in {remote[1]} of {T["searches"]} '
+              f'search phrases). Searches that added “worldwide” were clicked {pct(ww[3], ww[2])} of the time, against '
+              f'{pct(T["clicks"], T["impressions"])} overall. Students outside India clicked more than twice as often as '
+              f'students in India ({pct(T["clicks"] - india[2], T["impressions"] - india[1])} vs {pct(india[2], india[1])}).')
+    p = [head(REPORT_TITLE, REPORT_DESC, canonical, graph)]
+    p.append(f"""
+  <main id="main">
+    <section class="ip-hero">
+      <div class="container ip-narrow">
+        <nav class="ip-crumbs" aria-label="Breadcrumb"><a href="/">SkillMe</a><span aria-hidden="true">/</span><a href="/internships">Internships</a><span aria-hidden="true">/</span><span aria-current="page">Search data report</span></nav>
+        <span class="eyebrow">Search data report · Updated <time datetime="{R.UPDATED}">{nice_date(R.UPDATED)}</time></span>
+        <h1 class="h1 ip-title ig-title">{esc(REPORT_H1)}</h1>
+        <div class="rp-stats">{stat_html}</div>
+        <div class="ig-answer"><strong>Key findings.</strong> {esc(answer)}</div>
+        <nav class="ig-toc" aria-label="In this report"><h2 class="ig-toc-title">In this report</h2><ol>{toc}</ol></nav>
+      </div>
+    </section>
+""")
+    for i, (sid, h2, body) in enumerate(sections):
+        soft = ' section-soft' if i % 2 == 0 else ''
+        p.append(f"""
+    <section class="section ip-section{soft}" id="{sid}" aria-labelledby="{sid}-title">
+      <div class="container ip-narrow ig-prose">
+        <h2 class="h2" id="{sid}-title">{esc(h2)}</h2>{body}
+      </div>
+    </section>
+""")
+    p.append(f"""
+    <section class="section ip-section ig-cta" aria-labelledby="cta-title">
+      <div class="container ip-narrow">
+        <h2 class="h2" id="cta-title">Looking for a remote internship yourself?</h2>
+        <p class="lead">SkillMe runs 4-week remote internships open to students worldwide, with one project milestone a week. Top performers earn a stipend of {esc(STIPEND)}.</p>
+        <div class="ip-actions">
+          <a href="/internships" class="btn btn-primary btn-lg">See all internships {ARROW}</a>
+          <a href="/quiz" class="btn btn-secondary btn-lg">Take the 5-minute quiz</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-soft ip-section" id="faq" aria-labelledby="faq-title">
+      <div class="container ip-narrow">
+        <h2 class="h2" id="faq-title">Questions and answers</h2>
+        <div class="accordion ip-faq">""")
+    for i, (q, a) in enumerate(REPORT_FAQ):
+        p.append(f"""
+          <details{' open' if i == 0 else ''}>
+            <summary>{esc(q)}</summary>
+            <div class="acc-body"><p>{esc(a)}</p></div>
+          </details>""")
+    p.append("""
+        </div>
+      </div>
+    </section>
+  </main>
+""")
+    p.append(FOOTER)
+    return ''.join(p)
+
+
 # ── generated blocks in existing files ───────────────────────────────────────
 
 _BLOCK_EDITS = {}  # path -> text with earlier blocks already replaced, so two blocks in one file don't overwrite each other
@@ -1500,6 +1783,7 @@ def build_blocks(tracks, curriculum, lastmod):
     urls += [f'  <url>\n    <loc>{url_for(t["slug"])}</loc>\n    <lastmod>{lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.80</priority>\n  </url>' for t in tracks]
     urls.append(f'  <url>\n    <loc>{url_for("ai")}</loc>\n    <lastmod>{lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.85</priority>\n  </url>')
     urls += [f'  <url>\n    <loc>{guide_url(g["slug"])}</loc>\n    <lastmod>{g["updated"]}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.70</priority>\n  </url>' for g in GUIDES]
+    urls.append(f'  <url>\n    <loc>{report_url()}</loc>\n    <lastmod>{R.UPDATED}</lastmod>\n    <changefreq>monthly</changefreq>\n    <priority>0.70</priority>\n  </url>')
     out.append(replace_block(
         os.path.join(ROOT, 'sitemap.xml'),
         '  <!-- BEGIN internship pages (generated by tools/build_internship_pages.py) -->',
@@ -1517,6 +1801,7 @@ def build_blocks(tracks, curriculum, lastmod):
     if GUIDES:
         lines += ['', '### Guides', '']
         lines += [f'- [{g["h1"]}]({guide_url(g["slug"])}): {g["description"]}' for g in GUIDES]
+    lines += ['', '### Reports', '', f'- [{REPORT_H1}]({report_url()}): {REPORT_DESC} Free to reuse with a link (CC BY 4.0).']
     out.append(replace_block(
         os.path.join(ROOT, 'llms.txt'),
         '<!-- BEGIN internship pages (generated by tools/build_internship_pages.py) -->',
@@ -1576,6 +1861,7 @@ def main():
     by_slug = {t['slug']: t for t in tracks}
     for g in GUIDES:
         files[os.path.join(GUIDE_DIR, g['slug'] + '.html')] = render_guide(g, by_slug[g['track']])
+    files[os.path.join(REPORT_DIR, R.SLUG + '.html')] = render_report()
 
     stale = []
     for path, content in files.items():
