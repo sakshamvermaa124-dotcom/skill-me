@@ -97,55 +97,49 @@ ANNOUNCEMENTS = {
 @router.get("/stats", summary="Get admin dashboard stats")
 async def get_stats(_: str = Depends(require_admin)):
     """Get aggregated stats for the admin dashboard (single round-trip)."""
+    # One pass per table (students, submissions) instead of a COUNT subquery per number:
+    # 23,884 -> 12,561 Turso rows read per load on production (10 Dec), identical values.
+    # total_alumni / completed_total / eligible_unpaid come from the rollup below.
     row = await db.fetch_one(
         f"""SELECT
-             (SELECT COUNT(*) FROM students WHERE COALESCE(is_test, 0) = 0) AS total_students,
-             (SELECT COUNT(*) FROM students WHERE status = 'applied') AS pending_applications,
-             (SELECT COUNT(*) FROM students WHERE status = 'shortlisted') AS shortlisted_students,
-             (SELECT COUNT(*) FROM students WHERE status = 'enrolled') AS enrolled_students,
-             (SELECT COUNT(DISTINCT student_id) FROM payments
-                WHERE status = 'paid' AND {REAL_PAYMENT_SQL}) AS total_alumni,
-             (SELECT COUNT(*) FROM submissions WHERE status = 'pending') AS pending_submissions,
+             st.total_students, st.pending_applications, st.shortlisted_students, st.enrolled_students,
+             st.apps_today, st.apps_7d, st.apps_prev_7d,
+             sb.pending_submissions, sb.subs_7d, sb.subs_prev_7d, sb.approved_30d, sb.rejected_30d,
+             sb.oldest_pending_days,
              (SELECT COUNT(*) FROM urgent_requests WHERE status = 'pending') AS pending_urgent_requests,
              (SELECT COUNT(*) FROM change_requests
                 WHERE status IN ('pending', 'processing')) AS pending_change_requests,
-             -- "Today" is the IST calendar day (created_at is UTC): from IST midnight, in UTC.
-             (SELECT COUNT(*) FROM students WHERE COALESCE(is_test, 0) = 0
-                AND created_at >= {IST_TODAY_START_UTC_SQL}) AS apps_today,
-             (SELECT COUNT(*) FROM students WHERE COALESCE(is_test, 0) = 0
-                AND created_at >= datetime('now', '-7 days')) AS apps_7d,
-             (SELECT COUNT(*) FROM students WHERE COALESCE(is_test, 0) = 0
-                AND created_at >= datetime('now', '-14 days')
-                AND created_at < datetime('now', '-7 days')) AS apps_prev_7d,
+             (SELECT COUNT(*) FROM enrollments
+                WHERE datetime(joined_at) >= datetime('now', '-7 days')) AS enrolled_7d,
              (SELECT COUNT(DISTINCT e) FROM (
                 SELECT lower(email) AS e FROM otp_tokens
                   WHERE used = 1 AND datetime(created_at) >= datetime('now', '-7 days')
                 UNION
                 SELECT lower(s.email) FROM submissions sub JOIN students s ON s.id = sub.student_id
                   WHERE datetime(sub.submitted_at) >= datetime('now', '-7 days')
-             )) AS active_7d,
-             (SELECT COUNT(*) FROM submissions
-                WHERE datetime(submitted_at) >= datetime('now', '-7 days')) AS subs_7d,
-             (SELECT COUNT(*) FROM submissions
-                WHERE datetime(submitted_at) >= datetime('now', '-14 days')
-                  AND datetime(submitted_at) < datetime('now', '-7 days')) AS subs_prev_7d,
-             (SELECT COUNT(*) FROM enrollments
-                WHERE datetime(joined_at) >= datetime('now', '-7 days')) AS enrolled_7d,
-             (SELECT COUNT(*) FROM submissions WHERE status = 'approved'
-                AND datetime(reviewed_at) >= datetime('now', '-30 days')) AS approved_30d,
-             (SELECT COUNT(*) FROM submissions WHERE status = 'rejected'
-                AND datetime(reviewed_at) >= datetime('now', '-30 days')) AS rejected_30d,
-             (SELECT julianday('now') - julianday(MIN(datetime(submitted_at)))
-                FROM submissions WHERE status = 'pending') AS oldest_pending_days,
-             (SELECT COUNT(*) FROM (
-                SELECT student_id FROM submissions WHERE status = 'approved'
-                GROUP BY student_id HAVING COUNT(DISTINCT week) >= {TOTAL_WEEKS})) AS completed_total,
-             (SELECT COUNT(*) FROM (
-                SELECT student_id FROM submissions WHERE status = 'approved'
-                GROUP BY student_id HAVING COUNT(DISTINCT week) >= {ELIGIBLE_WEEKS}
-              ) el WHERE el.student_id NOT IN (
-                SELECT student_id FROM payments WHERE status = 'paid' AND {REAL_PAYMENT_SQL})
-             ) AS eligible_unpaid"""
+             )) AS active_7d
+           FROM
+             (SELECT
+                SUM(COALESCE(is_test, 0) = 0) AS total_students,
+                SUM(status = 'applied') AS pending_applications,
+                SUM(status = 'shortlisted') AS shortlisted_students,
+                SUM(status = 'enrolled') AS enrolled_students,
+                -- "Today" is the IST calendar day (created_at is UTC): from IST midnight, in UTC.
+                SUM(COALESCE(is_test, 0) = 0 AND created_at >= {IST_TODAY_START_UTC_SQL}) AS apps_today,
+                SUM(COALESCE(is_test, 0) = 0 AND created_at >= datetime('now', '-7 days')) AS apps_7d,
+                SUM(COALESCE(is_test, 0) = 0 AND created_at >= datetime('now', '-14 days')
+                    AND created_at < datetime('now', '-7 days')) AS apps_prev_7d
+              FROM students) st,
+             (SELECT
+                SUM(status = 'pending') AS pending_submissions,
+                SUM(datetime(submitted_at) >= datetime('now', '-7 days')) AS subs_7d,
+                SUM(datetime(submitted_at) >= datetime('now', '-14 days')
+                    AND datetime(submitted_at) < datetime('now', '-7 days')) AS subs_prev_7d,
+                SUM(status = 'approved' AND datetime(reviewed_at) >= datetime('now', '-30 days')) AS approved_30d,
+                SUM(status = 'rejected' AND datetime(reviewed_at) >= datetime('now', '-30 days')) AS rejected_30d,
+                julianday('now') - julianday(MIN(CASE WHEN status = 'pending'
+                    THEN datetime(submitted_at) END)) AS oldest_pending_days
+              FROM submissions) sb"""
     ) or {}
     keys = ("total_students", "pending_applications", "shortlisted_students", "enrolled_students",
             "total_alumni", "pending_submissions", "pending_urgent_requests", "pending_change_requests",
