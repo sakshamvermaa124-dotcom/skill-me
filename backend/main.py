@@ -150,6 +150,12 @@ app = FastAPI(
     redoc_url="/redoc",
 )
 
+# Admin read cache (middleware/admin_cache.py). Registered BEFORE CORSMiddleware so it sits
+# inside it (Starlette makes the last-added middleware the outermost): cached answers still
+# pass through CORS on the way out and get its headers.
+from middleware.admin_cache import admin_cache_middleware
+app.middleware("http")(admin_cache_middleware)
+
 # CORS — allow frontend requests
 # In production: set ALLOWED_ORIGINS=https://your-app.vercel.app in Render env vars
 _cors_origins = [o.strip() for o in settings.allowed_origins.split(",") if o.strip()]

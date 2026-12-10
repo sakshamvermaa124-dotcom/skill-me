@@ -268,6 +268,8 @@ def _reset_db():
     _admin_routes._analytics_cache.update(at=0.0, data=None)  # 60s cache must not leak between tests
     from routes import students as _student_routes
     _student_routes._public_cache.clear()  # 5-min homepage feed cache, same reason
+    from middleware import admin_cache as _admin_cache
+    _admin_cache.clear()  # 60s admin read cache, same reason
     from services import multiple_tries_service as _mt
     _mt.reset()  # in-memory matching index, same reason
     yield

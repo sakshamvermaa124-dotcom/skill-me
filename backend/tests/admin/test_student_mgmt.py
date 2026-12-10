@@ -213,6 +213,12 @@ class TestAdminStats:
 
         await seed_student(test_db, email="newstudent@example.com")
 
+        # Within 60s the dashboard numbers come from the admin read cache (middleware/admin_cache.py)
+        cached = await client.get("/api/admin/stats", headers=admin_headers)
+        assert cached.headers.get("x-admin-cache") == "hit" and cached.json()["total_students"] == before
+
+        from middleware import admin_cache
+        admin_cache.clear()  # as after the 60s expiry or any admin action
         r2 = await client.get("/api/admin/stats", headers=admin_headers)
         assert r2.json()["total_students"] == before + 1
 
