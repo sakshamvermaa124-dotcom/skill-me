@@ -7,6 +7,7 @@ and LinkedIn submission review. Requires X-Admin-Key header.
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from pydantic import BaseModel, Field
 import logging
+import asyncio
 import time
 from datetime import date, datetime
 from middleware.auth import require_admin
@@ -169,6 +170,24 @@ async def get_stats(_: str = Depends(require_admin)):
     oldest = row.get("oldest_pending_days")
     out["oldest_pending_days"] = round(max(0.0, oldest), 1) if oldest is not None else None
     return out
+
+
+@router.get("/badges", summary="Only the nav badge counts (cheap, indexed)")
+async def get_badges(_: str = Depends(require_admin)):
+    """The panel used to re-run the whole /stats after every approve/reject/enrol just to refresh
+    the sidebar badges, and each admin write empties the read cache, so every click cost a full
+    /stats (~12,700 rows). These four counts are the same definitions as /stats, each answered from
+    an index on status, so only the matching rows are read."""
+    row = await db.fetch_one(
+        """SELECT
+             (SELECT COUNT(*) FROM students WHERE status = 'applied') AS pending_applications,
+             (SELECT COUNT(*) FROM submissions WHERE status = 'pending') AS pending_submissions,
+             (SELECT COUNT(*) FROM urgent_requests WHERE status = 'pending') AS pending_urgent_requests,
+             (SELECT COUNT(*) FROM change_requests
+                WHERE status IN ('pending', 'processing')) AS pending_change_requests"""
+    ) or {}
+    return {k: row.get(k) or 0 for k in ("pending_applications", "pending_submissions",
+                                         "pending_urgent_requests", "pending_change_requests")}
 
 
 # ──────────────────────────────────────────────
@@ -866,15 +885,32 @@ async def delete_student(student_id: int, force: bool = False, _: str = Depends(
 # LinkedIn Submission Review Queue
 # ──────────────────────────────────────────────
 
+# Reviewed lists (approved / rejected / all) grow forever: "approved" was 4,665 rows and
+# 1.75 MB per open on 10 Dec. They show the newest REVIEWED_SUBMISSIONS_LIMIT; the pending
+# queue is always complete, oldest first.
+REVIEWED_SUBMISSIONS_LIMIT = 200
+
+
 @router.get("/submissions", summary="List LinkedIn task submissions")
-async def list_submissions(status: str | None = None, _: str = Depends(require_admin)):
+async def list_submissions(status: str | None = None, limit: int | None = None,
+                           _: str = Depends(require_admin)):
     """
-    List LinkedIn task submissions, optionally filtered by status
-    (pending | approved | rejected). Defaults to all if omitted.
+    pending: the whole review queue, oldest first.
+    approved | rejected | (all): the newest `limit` (default 200, max 1000), newest first,
+    with `total` for how many exist.
     """
-    submissions = await submission_service.list_submissions(status=status)
+    if status == "pending":
+        submissions = await submission_service.list_submissions(status=status)
+        total = len(submissions)
+    else:
+        limit = max(1, min(limit or REVIEWED_SUBMISSIONS_LIMIT, 1000))
+        submissions = await submission_service.list_submissions(status=status, limit=limit)
+        where, params = ("WHERE status = ?", (status,)) if status else ("", ())
+        row = await db.fetch_one(f"SELECT COUNT(*) AS n FROM submissions {where}", params)
+        total = int((row or {}).get("n") or 0)
     await _tag_multiple_tries(submissions, "student_id")
-    return {"count": len(submissions), "submissions": submissions}
+    return {"count": len(submissions), "total": total, "submissions": submissions,
+            "newest_first": status != "pending"}
 
 
 async def _notify_task_approved(background_tasks: BackgroundTasks, submission_id: int, admin_note: str | None) -> None:
@@ -1212,63 +1248,90 @@ async def send_test_email(req: TestEmailRequest, _: str = Depends(require_admin)
 
 @router.get("/email/quota", summary="Emails sent today per Brevo account")
 async def get_email_quota(_: str = Depends(require_admin)):
+    from config import settings
     from services.email_service import get_quota_usage
-    return {"accounts": await get_quota_usage()}
+    # local_counts=False: Brevo's own credit counter (refreshed at most once a minute) is the
+    # truth; our per-account count only fills in for an account whose API key doesn't work.
+    return {"accounts": await get_quota_usage(local_counts=False),
+            "from_email": settings.smtp_from_email, "email_enabled": settings.email_enabled}
 
 
 EMAIL_LOGS_PAGE_SIZE = 50
 EMAIL_LOGS_MAX_PAGE_SIZE = 200
+
+# The list never carries bodies: 20 rows with bodies were ~394 KB (10 Dec). A body is fetched
+# only when an admin opens that email (GET /email/logs/{id}).
+_EMAIL_LIST_COLUMNS = """el.id, el.recipient_email, el.recipient_name, el.email_type, el.subject, el.status,
+       el.error_message, el.sent_at, el.delivered_at, el.opened_at, el.opened_count, el.clicked_at,
+       el.clicked_count, el.bounced_at, el.bounce_type, el.spam_reported_at, el.unsubscribed_at,
+       el.next_attempt_at, COALESCE(el.auto_resends, 0) AS auto_resends, el.smtp_account,
+       CASE WHEN el.body IS NULL OR el.body = '' THEN 0 ELSE 1 END AS has_body,
+       -- Half the rows (application, shortlist, offer, task approved) were logged without a
+       -- student_id. Resolve them by address (idx_students_email_lower) so every name opens
+       -- that person's journey. Newest internship first.
+       COALESCE(el.student_id, (SELECT s2.id FROM students s2
+                                WHERE lower(s2.email) = lower(el.recipient_email)
+                                ORDER BY s2.id DESC LIMIT 1)) AS sid"""
+
+
+async def _email_rows(where: str, params: tuple, order_limit: str, limit_params: tuple) -> list[dict]:
+    rows = await db.fetch_all(
+        f"""WITH page AS (SELECT {_EMAIL_LIST_COLUMNS} FROM email_logs el {where} {order_limit})
+            SELECT page.*, page.sid AS student_id,
+                   TRIM(COALESCE(s.first_name, '') || ' ' || COALESCE(s.last_name, '')) AS student_name
+            FROM page LEFT JOIN students s ON s.id = page.sid""",
+        (*params, *limit_params),
+    )
+    for r in rows:
+        r.pop("sid", None)
+        if not r.get("student_name"):
+            r["student_name"] = None
+    return rows
 
 
 @router.get("/email/logs", summary="Get email send history")
 async def get_email_logs(
     _:           str = Depends(require_admin),
     email_type:  str | None = None,   # filter by type
-    recipient:   str | None = None,   # filter by email address (partial match)
-    status:      str | None = None,   # sent | failed
+    recipient:   str | None = None,   # a full address, or the start of one
+    status:      str | None = None,   # sent | failed | queued | pending
     page:        int | None = None,   # 1-based page number (takes precedence over offset)
     limit:       int = EMAIL_LOGS_PAGE_SIZE,
     offset:      int = 0,
 ):
     """
-    Return a paginated list of all emails sent (or attempted) by SkillMe.
-    Useful for auditing delivery, debugging failures, and tracking communication history.
+    Newest first, paginated. Every filter is served by an index, so a page reads about as
+    many rows as it shows: (status, sent_at), (email_type, sent_at), lower(recipient_email).
+    The recipient filter matches a whole address or its beginning ("priya" finds
+    priya.s@gmail.com). A substring match ("%gmail%") can't use an index and read all
+    ~15,000 rows on every keystroke.
     """
     limit = max(1, min(limit, EMAIL_LOGS_MAX_PAGE_SIZE))
     if page is not None:
         offset = (max(1, page) - 1) * limit
     offset = max(0, offset)
 
-    conditions = []
+    conditions: list[str] = []
     params: list = []
-
     if email_type:
-        conditions.append("email_type = ?")
+        conditions.append("el.email_type = ?")
         params.append(email_type)
-    if recipient:
-        conditions.append("recipient_email LIKE ?")
-        params.append(f"%{recipient}%")
+    if recipient and recipient.strip():
+        needle = recipient.strip().lower()
+        if "@" in needle:
+            conditions.append("lower(el.recipient_email) = ?")
+            params.append(needle)
+        else:
+            conditions.append("lower(el.recipient_email) >= ? AND lower(el.recipient_email) < ?")
+            params.extend([needle, needle + "\uffff"])
     if status:
         conditions.append("el.status = ?")
         params.append(status)
-
     where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
-    rows = await db.fetch_all(
-        f"""SELECT el.*,
-                   s.first_name || ' ' || s.last_name AS student_name
-            FROM email_logs el
-            LEFT JOIN students s ON s.id = el.student_id
-            {where}
-            ORDER BY el.sent_at DESC
-            LIMIT ? OFFSET ?""",
-        (*params, limit, offset),
-    )
-
-    total_row = await db.fetch_one(
-        f"SELECT COUNT(*) as total FROM email_logs el {where}",
-        tuple(params),
-    )
+    rows = await _email_rows(where, tuple(params), "ORDER BY el.sent_at DESC, el.id DESC LIMIT ? OFFSET ?",
+                             (limit, offset))
+    total_row = await db.fetch_one(f"SELECT COUNT(*) AS total FROM email_logs el {where}", tuple(params))
     total = int(total_row["total"]) if total_row and total_row["total"] is not None else 0
 
     return {
@@ -1280,6 +1343,17 @@ async def get_email_logs(
         "page": offset // limit + 1,
         "total_pages": max(1, -(-total // limit)),
     }
+
+
+@router.get("/email/logs/{log_id}", summary="One email, with its full body")
+async def get_email_log(log_id: int, _: str = Depends(require_admin)):
+    row = await db.fetch_one(
+        "SELECT id, recipient_email, subject, status, sent_at, error_message, body FROM email_logs WHERE id = ?",
+        (log_id,),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail="Email not found")
+    return row
 
 
 @router.post("/email/logs/{log_id}/resend", summary="Resend a failed email")
@@ -1294,75 +1368,107 @@ async def resend_email_log(log_id: int, _: str = Depends(require_admin)):
         raise HTTPException(status_code=409, detail=str(exc))
 
 
-@router.get("/email/directory", summary="Per-student email contact directory")
-async def get_email_directory(
-    _:  str = Depends(require_admin),
-    q:  str | None = None,     # search by name, email or domain
-    page: int | None = None,
-    limit: int = STUDENTS_PAGE_SIZE,
-    offset: int = 0,
-):
-    """
-    One row per student showing their email address plus a rollup of their send
-    history (last email sent, last status, counts of delivered/opened/bounced) —
-    the "who have we emailed, and did it land" view, as opposed to /email/logs'
-    raw chronological log of every individual send.
-    """
-    limit = max(1, min(limit, STUDENTS_MAX_PAGE_SIZE))
-    if page is not None:
-        offset = (max(1, page) - 1) * limit
-    offset = max(0, offset)
+# ── Failed emails, sorted by what to do about them ─────────────────────────────
+# Reads only failed + queued rows (idx_email_logs_status): ~40 rows on 10 Dec, not 15,000.
+FAILED_EMAILS_LIMIT = 300
+_FAILED_NO_ACTION_TYPES = ("otp_login", "test", "quota_alert")
+_FAILED_NO_ACTION_ERRORS = ("recipient_refused",)
 
-    conditions: list[str] = []
-    params: list = []
-    if q and q.strip():
-        like = f"%{q.strip().lower()}%"
-        conditions.append(
-            "(LOWER(s.first_name || ' ' || s.last_name) LIKE ? OR LOWER(s.email) LIKE ?"
-            " OR LOWER(COALESCE(s.domain, '')) LIKE ?)"
-        )
-        params.extend([like, like, like])
-    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
-    rows = await db.fetch_all(
-        f"""SELECT
-              s.id, s.first_name, s.last_name, s.email, s.domain, s.status,
-              -- Most lifecycle emails are logged without a student_id, so match those by address.
-              (SELECT COUNT(*) FROM email_logs el WHERE (el.student_id = s.id OR (el.student_id IS NULL AND lower(el.recipient_email) = lower(s.email)))) AS emails_sent,
-              (SELECT COUNT(*) FROM email_logs el WHERE (el.student_id = s.id OR (el.student_id IS NULL AND lower(el.recipient_email) = lower(s.email))) AND el.status = 'failed') AS emails_failed,
-              (SELECT COUNT(*) FROM email_logs el WHERE (el.student_id = s.id OR (el.student_id IS NULL AND lower(el.recipient_email) = lower(s.email))) AND el.bounced_at IS NOT NULL) AS emails_bounced,
-              (SELECT el.email_type FROM email_logs el WHERE (el.student_id = s.id OR (el.student_id IS NULL AND lower(el.recipient_email) = lower(s.email)))
-                 ORDER BY el.sent_at DESC LIMIT 1) AS last_email_type,
-              (SELECT el.sent_at FROM email_logs el WHERE (el.student_id = s.id OR (el.student_id IS NULL AND lower(el.recipient_email) = lower(s.email)))
-                 ORDER BY el.sent_at DESC LIMIT 1) AS last_email_at
-            FROM students s
-            {where}
-            ORDER BY s.created_at DESC, s.id DESC
-            LIMIT ? OFFSET ?""",
-        (*params, limit, offset),
+def _failed_group(r: dict) -> tuple[str, str]:
+    """(group, why) for one failed/queued email."""
+    err = (r.get("error_message") or "")
+    if r["status"] == "queued" or r.get("next_attempt_at"):
+        return "retrying", "Will be sent again automatically"
+    if r.get("delivered_at") or r.get("later_sent"):
+        return "resolved", ("It was resent and delivered" if r.get("delivered_at")
+                            else "A newer email of the same kind reached them")
+    if r["email_type"] in _FAILED_NO_ACTION_TYPES:
+        return "no_action", "Login codes expire in minutes; they can ask for a new one"
+    if err.startswith(_FAILED_NO_ACTION_ERRORS) or (r.get("bounce_type") or "") in ("hard", "invalid"):
+        return "no_action", "The address doesn't accept mail; resending can't help"
+    if not r.get("has_body"):
+        return "no_action", "No copy of this email was stored, so it can't be resent"
+    return "needs_action", "Not delivered. Resend it"
+
+
+async def _failed_emails() -> list[dict]:
+    rows = await _email_rows(
+        "WHERE el.status IN ('failed', 'queued')", (), "ORDER BY el.sent_at DESC, el.id DESC LIMIT ?",
+        (FAILED_EMAILS_LIMIT,),
     )
-    total_row = await db.fetch_one(f"SELECT COUNT(*) AS count FROM students s {where}", tuple(params))
-    total = int(total_row["count"]) if total_row and total_row["count"] is not None else 0
+    if rows:
+        # Was the same kind of email later delivered to them (e.g. resent by hand as a new row)?
+        # One lookup per row on idx_email_logs_recipient_lower: a few rows each.
+        ids = [r["id"] for r in rows]
+        marks = ",".join("?" * len(ids))
+        later = await db.fetch_all(
+            f"""SELECT el.id FROM email_logs el WHERE el.id IN ({marks}) AND EXISTS (
+                    SELECT 1 FROM email_logs l2
+                    WHERE lower(l2.recipient_email) = lower(el.recipient_email) AND l2.status = 'sent'
+                      AND l2.email_type = el.email_type AND l2.id > el.id)""",
+            tuple(ids),
+        )
+        later_ids = {r["id"] for r in later}
+        for r in rows:
+            r["later_sent"] = r["id"] in later_ids
+            r["group"], r["why"] = _failed_group(r)
+    return rows
 
-    return {
-        "students": rows,
-        "count": len(rows),
-        "total": total,
-        "limit": limit,
-        "offset": offset,
-        "page": offset // limit + 1,
-        "total_pages": max(1, -(-total // limit)),
-    }
+
+@router.get("/email/failed", summary="Failed emails, grouped by what to do about them")
+async def get_failed_emails(_: str = Depends(require_admin)):
+    """
+    needs_action  not delivered, can be resent        retrying   the system will send it again
+    no_action     expired login codes, dead addresses  resolved   resent and delivered later
+    """
+    rows = await _failed_emails()
+    groups = {g: [] for g in ("needs_action", "retrying", "no_action", "resolved")}
+    for r in rows:
+        groups[r["group"]].append(r)
+    return {"counts": {g: len(v) for g, v in groups.items()}, "groups": groups,
+            "capped": len(rows) >= FAILED_EMAILS_LIMIT}
+
+
+@router.post("/email/failed/resend", summary="Resend every failed email that needs action")
+async def resend_failed_emails(_: str = Depends(require_admin)):
+    from services.email_service import resend_failed_email
+    todo = [r for r in await _failed_emails() if r["group"] == "needs_action"]
+    sent, failed, errors = 0, 0, []
+    for r in todo:
+        try:
+            res = await resend_failed_email(r["id"])
+        except (ValueError, RuntimeError) as exc:
+            failed += 1
+            errors.append({"id": r["id"], "error": str(exc)})
+            continue
+        if res["status"] == "sent":
+            sent += 1
+        else:
+            failed += 1
+            errors.append({"id": r["id"], "error": res.get("error")})
+            if (res.get("error") or "").startswith("quota_exhausted"):
+                break  # every account is out for today: the rest would fail the same way
+    return {"attempted": sent + failed, "sent": sent, "failed": failed, "errors": errors[:20],
+            "left": len(todo) - sent - failed}
+
+
+# All-time totals scan every email_logs row (15,246 Turso rows on 10 Dec). The numbers move
+# slowly, so they are recomputed at most every 10 minutes.
+EMAIL_STATS_TTL_SECONDS = 600
+_email_stats_cache: dict = {}
 
 
 @router.get("/email/stats", summary="Aggregate email deliverability & engagement stats")
 async def get_email_stats(_: str = Depends(require_admin)):
     """
-    Aggregate counts across all logged emails: sent/failed, delivered, opened,
-    clicked, bounced and marked-as-spam. Populated from Brevo webhook events
-    (see /api/webhooks/brevo) — rows sent before that webhook was configured
-    will show as sent/failed only, with no engagement data.
+    Aggregate counts across all logged emails: sent/failed, delivered, opened, clicked,
+    bounced and marked-as-spam (from Brevo webhook events). Cached for 10 minutes.
     """
+    import time
+    hit = _email_stats_cache.get("v")
+    if hit and time.monotonic() - hit[0] < EMAIL_STATS_TTL_SECONDS:
+        return hit[1]
     row = await db.fetch_one(
         """SELECT
              COUNT(*)                                   AS total,
@@ -1376,7 +1482,9 @@ async def get_email_stats(_: str = Depends(require_admin)):
              SUM(CASE WHEN unsubscribed_at   IS NOT NULL THEN 1 ELSE 0 END) AS unsubscribed
            FROM email_logs"""
     )
-    return row or {}
+    result = row or {}
+    _email_stats_cache["v"] = (time.monotonic(), result)
+    return result
 
 
 # ──────────────────────────────────────────────
@@ -1454,16 +1562,31 @@ def _pct(part: int, whole: int) -> float:
     return round(part * 100 / whole, 1) if whole else 0.0
 
 
+_dataset_lock = asyncio.Lock()
+
+
 async def _dataset(fresh: bool = False) -> tuple[dict, list[dict]]:
-    now = time.monotonic()
-    cached = _analytics_cache["data"]
-    if not fresh and cached is not None and now - _analytics_cache["at"] < ANALYTICS_TTL_SECONDS:
+    """~17,000 Turso rows to build, so one build serves every caller inside the TTL. Requests
+    that arrive together (Overview + Analytics, or Recovery's two calls) wait for one build
+    instead of each starting their own."""
+    def hit():
+        cached = _analytics_cache["data"]
+        if not fresh and cached is not None and time.monotonic() - _analytics_cache["at"] < ANALYTICS_TTL_SECONDS:
+            return cached
+        return None
+    if (cached := hit()) is not None:
         return cached
-    raw = await analytics_service.load_raw(db)
-    data = (raw, analytics_service.build_students(raw))
-    _analytics_cache["at"] = now
-    _analytics_cache["data"] = data
-    return data
+    async with _dataset_lock:
+        if (cached := hit()) is not None:  # built by the request we waited for
+            return cached
+        started = time.monotonic()
+        raw = await analytics_service.load_raw(db)
+        # ~430 ms of pure CPU (2,320 students, 11 Dec): in a worker thread, so other requests
+        # keep being answered while it runs instead of the whole server freezing.
+        data = (raw, await asyncio.to_thread(analytics_service.build_students, raw))
+        _analytics_cache["at"] = started
+        _analytics_cache["data"] = data
+        return data
 
 
 def _invalidate_analytics() -> None:

@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% import "_ui.html" as ui %}
+
+{% block title %}Your second internship is open — SkillMe{% endblock %}
+{% block preheader %}Same account. Your certificate stays. New track, new project, new proof.{% endblock %}
+
+{% block body %}
+{{ ui.eyebrow("For SkillMe alumni") }}
+{{ ui.title(first_name ~ ", your second internship is open") }}
+{% call ui.p() %}
+  Most people who start an internship never finish it. You did. You completed all four milestones in
+  <strong class="ink" style="color:#0a0a0a;">{{ domain_label }}</strong> and earned your certificate.
+{% endcall %}
+{% call ui.p() %}
+  That's why you're among the first to hear this: <strong class="ink" style="color:#0a0a0a;">from today, you can start a second internship on the same account.</strong>
+{% endcall %}
+
+{{ ui.section("What it adds to your profile") }}
+{% call ui.steps() %}
+  {% call ui.step(1, "A combination, not a single skill") %}{{ domain_label }}{% if picks %} + {{ picks[0].label }}{% endif %} tells a recruiter much more than either one alone.{% endcall %}
+  {% call ui.step(2, "Four more milestones on your LinkedIn") %}Each one reviewed before it's approved.{% endcall %}
+  {% call ui.step(3, "A second certificate") %}Right next to your first one, in the same dashboard.{% endcall %}
+  {% call ui.step(4, "Another shot at the stipend", last=true) %}Up to $100/month, top performers only: 8–10 interns are picked every month from those who complete the internship and hold an issued certificate.{% endcall %}
+{% endcall %}
+
+{% if picks %}
+{{ ui.section("Picked for you after " ~ domain_label) }}
+{% call ui.info_table() %}
+  {% for pick in picks %}
+  {{ ui.row(pick.label, ui.link(pick.url, "Start →"), last=loop.last) }}
+  {% endfor %}
+{% endcall %}
+{% call ui.p(size=13, mb=0) %}
+  <span style="color:#52525b;">Or {{ ui.link(browse_url, "browse every track") }}.</span>
+{% endcall %}
+{% endif %}
+
+{% call ui.actions() %}
+  {{ ui.button(dashboard_url, "Start my next internship") }}
+{% endcall %}
+
+{% call ui.p(size=14) %}
+  Sign in with this email and your details are filled in for you, so it takes a few minutes.
+  Your {{ domain_label }} certificate stays exactly where it is.
+{% endcall %}
+
+{% call ui.p(mb=0) %}
+  See you in week 1,<br />
+  <strong class="ink" style="color:#0a0a0a;">Saksham</strong><br />
+  SkillMe
+{% endcall %}
+
+{% call ui.note("accent", mt=24) %}
+  <strong class="ink" style="color:#0a0a0a;">P.S.</strong> You already know how this works: one milestone a week, four weeks, done.
+  The hardest part was proving to yourself that you'd finish, and you've already done that.
+{% endcall %}
+
+<div style="height:24px;line-height:24px;font-size:1px;">&nbsp;</div>
+{{ ui.divider() }}
+<div style="height:14px;line-height:14px;font-size:1px;">&nbsp;</div>
+{% call ui.p(size=12, mb=0) %}
+  <span style="color:#71717a;">You're getting this because you completed a SkillMe internship.
+  <a href="{{ unsubscribe_url }}" style="color:#71717a;text-decoration:underline;">Unsubscribe from updates like this</a>
+  (you'll still get essential account emails such as login codes and task reviews).</span>
+{% endcall %}
+{% endblock %}

@@ -60,6 +60,10 @@ async def lifespan(app: FastAPI):
     # Start the task scheduler
     scheduler_service.start()
 
+    # Stall alarm: logs a WARNING whenever something blocks the server for 250 ms or more.
+    from services import loop_monitor
+    monitor_task = loop_monitor.start()
+
     # Daily task inactivity reminders — 10:00 AM IST
     from apscheduler.triggers.cron import CronTrigger
 
@@ -146,6 +150,7 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     logger.info("Shutting down SkillMe backend...")
+    await loop_monitor.stop(monitor_task)
     scheduler_service.shutdown()
     await db.disconnect()
     logger.info("Cleanup complete.")

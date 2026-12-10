@@ -165,11 +165,16 @@ async def list_changes(q: str | None, page: int, limit: int) -> dict:
         f"""SELECT nc.id, nc.student_id, nc.email, nc.change_number,
                    nc.old_first_name, nc.old_last_name, nc.new_first_name, nc.new_last_name,
                    nc.changed_at,
+                   -- lower() on both sides: compared with the bare column, SQLite skipped
+                   -- idx_students_email_lower and read every student for each row (21,393
+                   -- Turso rows for a 15-row page, 10 Dec). Now ~61.
                    (SELECT s.first_name || ' ' || s.last_name FROM students s
-                     WHERE lower(s.email) = nc.email ORDER BY s.id LIMIT 1) AS current_name,
+                     WHERE lower(s.email) = lower(nc.email) ORDER BY s.id LIMIT 1) AS current_name,
                    (SELECT s.domain FROM students s WHERE s.id = nc.student_id) AS domain,
-                   EXISTS (SELECT 1 FROM students s JOIN payments p ON p.student_id = s.id
-                            WHERE lower(s.email) = nc.email AND p.status = 'paid') AS paid
+                   EXISTS (SELECT 1 FROM students s
+                            WHERE lower(s.email) = lower(nc.email)
+                              AND EXISTS (SELECT 1 FROM payments p
+                                          WHERE p.student_id = s.id AND p.status = 'paid')) AS paid
             FROM name_changes nc {where}
             ORDER BY nc.changed_at DESC, nc.id DESC
             LIMIT ? OFFSET ?""",

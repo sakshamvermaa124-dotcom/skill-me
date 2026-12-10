@@ -6,6 +6,7 @@ Rules match analytics_service so historical and live events agree.
 """
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 
 from db.database import db
@@ -20,7 +21,7 @@ def _fmt(t: datetime | None) -> str | None:
 async def run(now: datetime | None = None) -> dict:
     now = now or datetime.utcnow()
     raw = await an.load_raw(db)
-    students = an.build_students(raw, now)
+    students = await asyncio.to_thread(an.build_students, raw, now)  # ~430 ms CPU: off the main thread
     enr = await db.fetch_all(
         """SELECT e.student_id, e.batch_id, datetime(e.joined_at) AS joined_at, e.status
            FROM enrollments e""")

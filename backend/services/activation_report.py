@@ -11,6 +11,7 @@ Read-only.
 from __future__ import annotations
 
 from collections import defaultdict
+import asyncio
 from datetime import datetime, timedelta
 
 from db.database import db
@@ -75,7 +76,8 @@ async def build_report(group: str = "month", now: datetime | None = None, includ
     now = now or datetime.utcnow()
     cfg = await seg.get_config()
     raw = await an.load_raw(db)
-    students = [s for s in an.build_students(raw, now) if s["is_enrolled"] and (include_test or not s["is_test"])]
+    built = await asyncio.to_thread(an.build_students, raw, now)  # ~430 ms CPU: off the main thread
+    students = [s for s in built if s["is_enrolled"] and (include_test or not s["is_test"])]
     by_id = {s["id"]: s for s in students}
 
     viewed = {r["student_id"] for r in await db.fetch_all(

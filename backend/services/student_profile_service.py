@@ -56,6 +56,24 @@ def _iso(v) -> str | None:
     return t.strftime("%Y-%m-%dT%H:%M:%SZ") if t else None
 
 
+def _one_student_sql() -> str:
+    """an.STUDENT_SQL for one student. Its enrollment and certificate rollups are GROUP BY
+    subqueries, and SQLite builds them for every student before the outer WHERE picks one:
+    4,480 of the ~4,600 Turso rows one profile read (10 Dec). Filtering inside each rollup
+    gives the same row for that student. Params: (id, id, id)."""
+    sql = an.STUDENT_SQL
+    for old, new in (
+        ("FROM enrollments GROUP BY student_id) e",
+         "FROM enrollments WHERE student_id = ? GROUP BY student_id) e"),
+        ("FROM certificates ce GROUP BY ce.student_id) c",
+         "FROM certificates ce WHERE ce.student_id = ? GROUP BY ce.student_id) c"),
+    ):
+        if old not in sql:
+            raise RuntimeError(f"analytics STUDENT_SQL changed; update _one_student_sql ({old!r})")
+        sql = sql.replace(old, new)
+    return _sql_where(sql, "WHERE s.id = ?")
+
+
 def _sql_where(sql: str, where: str) -> str:
     """Insert a WHERE clause before a trailing ORDER BY (or at the end)."""
     head, sep, tail = sql.rpartition("ORDER BY")
@@ -200,7 +218,7 @@ async def student_profile(db, student_id: int, now: datetime | None = None) -> d
     email = base["email"] or ""
     (student_rows, subs_raw, pays, logins, full, subs, enrollments, certs, email_counts, email_last,
      changes, urgent, support, name_changes, others) = await db.fetch_batch([
-        (_sql_where(an.STUDENT_SQL, "WHERE s.id = ?"), (student_id,)),
+        (_one_student_sql(), (student_id, student_id, student_id)),
         (_sql_where(an.SUBMISSION_SQL, "WHERE student_id = ?"), (student_id,)),
         (_sql_where(an.PAYMENT_SQL, "WHERE student_id = ?"), (student_id,)),
         (an.LOGIN_SQL + " AND lower(email) = lower(?)", (email,)),

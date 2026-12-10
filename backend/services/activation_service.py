@@ -9,6 +9,7 @@ Each enrolled, non-dropped student gets exactly ONE lifecycle stage; overlays
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import zlib
 from datetime import datetime, timedelta
@@ -107,6 +108,9 @@ def eligibility(s: dict, start: datetime | None, now: datetime, grace_days: int)
     return "ended" if end and now > end else "active"
 
 
+_binfo_memo: dict = {}
+
+
 async def _batch_info() -> dict[int, dict]:
     """student_id -> {batch_id, start (batch.start_date or enrollment join)} for the live enrollment."""
     rows = await db.fetch_all(
@@ -151,12 +155,29 @@ def enrich(s: dict, binfo: dict | None, cfg: dict, now: datetime, last_approved_
     }
 
 
-async def load_recovery_rows(now: datetime | None = None, include_test: bool = False) -> tuple[list[dict], dict]:
+async def load_recovery_rows(now: datetime | None = None, include_test: bool = False,
+                             raw: dict | None = None) -> tuple[list[dict], dict]:
+    """`raw`: an an.load_raw() snapshot to reuse. The admin Recovery page passes the panel's
+    shared, briefly cached one (its two calls each loaded their own: ~21,000 Turso rows apiece,
+    10 Dec). The engagement jobs that send emails pass nothing and always read fresh."""
     now = now or datetime.utcnow()
     cfg = await get_config()
-    raw = await an.load_raw(db)
+    if raw is None:
+        raw = await an.load_raw(db)
+        binfo = await _batch_info()
+    else:
+        # Same lifetime as the shared snapshot: rebuilt only when the snapshot is (~4,200 rows).
+        if _binfo_memo.get("raw") is not raw:
+            _binfo_memo.update(raw=raw, data=await _batch_info())
+        binfo = _binfo_memo["data"]
+    # ~500 ms of pure CPU for 2,320 students (measured 11 Dec): run it in a worker thread so the
+    # server keeps answering other requests meanwhile. Reads `raw`, builds new dicts only.
+    rows = await asyncio.to_thread(_recovery_rows, raw, binfo, cfg, now, include_test)
+    return rows, cfg
+
+
+def _recovery_rows(raw: dict, binfo: dict, cfg: dict, now: datetime, include_test: bool) -> list[dict]:
     students = an.build_students(raw, now)
-    binfo = await _batch_info()
     approved_at: dict[int, datetime] = {}
     for x in raw["submissions"]:
         if x["status"] == "approved":
@@ -165,7 +186,7 @@ async def load_recovery_rows(now: datetime | None = None, include_test: bool = F
                 approved_at[x["student_id"]] = t
     rows = [enrich(s, binfo.get(s["id"]), cfg, now, approved_at.get(s["id"]))
             for s in students if include_test or not s["is_test"]]
-    return [r for r in rows if r["stage"]], cfg
+    return [r for r in rows if r["stage"]]
 
 
 def filter_rows(rows: list[dict], *, stage=None, domain=None, enrolled_from=None, enrolled_to=None,

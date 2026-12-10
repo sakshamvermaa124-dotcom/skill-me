@@ -50,18 +50,6 @@ class TestEmailLogs:
         assert "total_pages" in data
         assert "count" in data
 
-    async def test_email_directory_empty(self, client, admin_headers):
-        r = await client.get("/api/admin/email/directory", headers=admin_headers)
-        assert r.status_code == 200
-        data = r.json()
-        assert data["students"] == []
-        assert data["total"] == 0
-
-    async def test_email_directory_search(self, client, admin_headers):
-        r = await client.get("/api/admin/email/directory?q=nobody-matches-this", headers=admin_headers)
-        assert r.status_code == 200
-        assert r.json()["students"] == []
-
 
 @pytest.mark.admin
 class TestAnalytics:

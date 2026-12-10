@@ -16,6 +16,14 @@ const EMAIL_TYPE_LABELS = {
   task_reminder:            { label: 'Task Reminder',       color: 'var(--warn)', bg: 'var(--warn-wash)' },
   submission_flow_update:    { label: 'Flow Update',         color: 'var(--violet)', bg: 'var(--violet-wash)' },
   urgent_request_fulfilled:  { label: 'Urgent Fulfilled',    color: 'var(--primary)', bg: 'var(--primary-wash)' },
+  otp_login:                { label: 'Login code',          color: 'var(--text-3)', bg: 'var(--neutral-wash)' },
+  submission_feedback:      { label: 'Feedback',            color: 'var(--info)', bg: 'var(--info-wash)' },
+  credentials_waiting:      { label: 'Credentials waiting', color: 'var(--warn)', bg: 'var(--warn-wash)' },
+  next_internship_invite:   { label: 'Next internship',     color: 'var(--violet)', bg: 'var(--violet-wash)' },
+  stipend_entry_confirmed:  { label: 'Stipend entry',       color: 'var(--ok)', bg: 'var(--ok-wash)' },
+  dates_update:             { label: 'Dates update',        color: 'var(--info)', bg: 'var(--info-wash)' },
+  change_request_approved:  { label: 'Change request',      color: 'var(--info)', bg: 'var(--info-wash)' },
+  quota_alert:              { label: 'Quota alert',         color: 'var(--warn)', bg: 'var(--warn-wash)' },
 };
 
 // ─── PAGE_META entry for Submissions ─────────────────────────────────────────
@@ -86,20 +94,32 @@ async function loadEmailLogs(offset = 0) {
               ? `<span title="${esc(log.error_message ? `Will retry automatically. Last error: ${log.error_message}` : 'Waiting to be sent')}" style="padding:2px 8px;border-radius:10px;background:var(--warn-wash);color:var(--warn);font-size:0.72rem;font-weight:600;">⏳ ${log.error_message ? 'Retrying' : 'Queued'}</span>`
               : `<span style="padding:2px 8px;border-radius:10px;background:var(--neutral-wash);color:var(--text-3);font-size:0.72rem;font-weight:600;">⏳ ${esc(log.status || 'pending')}</span>`;
         const subject = log.subject || '—';
-        const encodedBody = encodeURIComponent(log.body || 'No body content available.').replace(/'/g, "%27");
+        return emailCard(log, statusBadge, t);
+      }).join('');
+    }
+    renderEmailLogPager(pageEl, offset, total);
+  } catch (err) {
+    tbody.innerHTML = emptyCards('⚠️', `Error loading logs: ${esc(err.message)}`);
+  }
+}
+
+// One email as a card. The name opens that person's journey; the rest of the card opens the
+// email itself (its body is fetched only then, so the list stays small).
+function emailCard(log, statusBadge, t, extra = '') {
+        const subject = log.subject || '—';
         const who = log.student_name || log.recipient_name || log.recipient_email || '—';
+        const open = log.has_body ? ` onclick="openEmailLog(${Number(log.id)})" title="Open the email"` : ' style="cursor:default"';
         return `
-        <article class="sc-card is-mail" onclick="openEmailBodyModal('${encodedBody}')" title="Open the email">
+        <article class="sc-card is-mail"${open}>
           ${personTop(who, log.student_id, esc(log.recipient_email || ''), `<span class="sc-type" style="background:${t.bg};color:${t.color};">${esc(t.label)}</span>`)}
           <div class="sc-subject">📄 ${esc(subject)}</div>
           <div class="sc-tags">${statusBadge}</div>
           <div class="sc-foot"><span class="sc-when" title="${esc(fmtDateTime(log.sent_at))}">${esc(fmtDateTime(log.sent_at))}</span>
-            <div class="sc-engage">${emailEngagementBadges(log)}</div></div>
+            <div class="sc-engage">${emailEngagementBadges(log)}</div></div>${extra}
         </article>`;
-      }).join('');
-    }
+}
 
-    // ── Pagination ────────────────────────────────────────────────────
+function renderEmailLogPager(pageEl, offset, total) {
     if (pageEl) {
       const page = Math.floor(offset / _emailLogLimit) + 1;
       const totalPages = Math.ceil(total / _emailLogLimit);
@@ -112,9 +132,6 @@ async function loadEmailLogs(offset = 0) {
             onclick="loadEmailLogs(${offset + _emailLogLimit})" ${offset + _emailLogLimit >= total ? 'disabled' : ''}>Next →</button>
         </div>`;
     }
-  } catch (err) {
-    tbody.innerHTML = emptyCards('⚠️', `Error loading logs: ${esc(err.message)}`);
-  }
 }
 
 const EMAIL_FAILURE_LABELS = {
@@ -122,16 +139,17 @@ const EMAIL_FAILURE_LABELS = {
   recipient_refused: 'Recipient refused',
   smtp_error:        'SMTP error',
   not_configured:    'SMTP not configured',
+  interrupted:       'Interrupted mid-send (may not have gone out)',
 };
 
 // Reason (stored in error_message as "<code>: <detail>") + a Resend button, under a Failed badge.
 // Rows that failed before reasons were recorded have no error_message and show "Reason not recorded".
-function emailFailureDetail(log) {
+function emailFailureDetail(log, allowResend = true) {
   const raw = log.error_message || '';
   const m = raw.match(/^(\w+):\s*([\s\S]*)$/);
-  const label = m ? (EMAIL_FAILURE_LABELS[m[1]] || m[1]) : (raw ? 'Error' : 'Reason not recorded');
+  const label = m ? (EMAIL_FAILURE_LABELS[m[1]] || m[1]) : (raw ? raw.split(':')[0] : 'Reason not recorded');
   const detail = m ? m[2] : raw;
-  const canResend = !!log.body;
+  const canResend = allowResend && !!log.has_body;
   return `<div style="margin-top:4px;font-size:0.7rem;color:var(--text-secondary);max-width:180px;" title="${esc(detail)}">
       ${esc(label)}
     </div>${canResend ? `<button class="btn btn-ghost" style="margin-top:4px;padding:2px 10px;font-size:0.72rem;"
@@ -148,7 +166,7 @@ async function resendEmailLog(id, btn) {
     toast(`Resend failed: ${err.message}`, 'error');
   }
   loadEmailLogs(_emailLogOffset);
-  loadEmailAggStats();
+  loadFailedEmails();
 }
 
 // Renders per-row delivery/open/click/bounce/spam badges from email_logs tracking columns.
@@ -202,6 +220,7 @@ async function loadEmailQuota() {
   try {
     const data = await api('/api/admin/email/quota');
     const accounts = data.accounts || [];
+    setEmailStatusBadge(data, accounts);
     if (!accounts.length) {
       el.innerHTML = '<div style="font-size:0.8rem;color:var(--text-secondary);">No Brevo accounts configured.</div>';
       return;
@@ -231,25 +250,99 @@ async function loadEmailQuota() {
   }
 }
 
-// Auto-load email logs when navigating to the email page
-const _origNavigate = typeof navigate === 'function' ? navigate : null;
-if (_origNavigate) {
-  window._emailNavigatePatched = true;
+// ─── Status badge ─────────────────────────────────────────────────────────────
+function setEmailStatusBadge(data, accounts) {
+  const badge = document.getElementById('email-status-badge');
+  const fromEl = document.getElementById('email-from-display');
+  if (fromEl && data.from_email) fromEl.textContent = data.from_email;
+  if (!badge) return;
+  const live = accounts.filter(a => !a.exhausted).length;
+  const [text, tone] = data.email_enabled === false ? ['Email switched off', 'danger']
+    : !accounts.length ? ['No Brevo account set up', 'danger']
+    : live ? [`Sending · ${live} of ${accounts.length} accounts have credits`, 'ok']
+    : ['Out of credits until 05:30 IST', 'warn'];
+  badge.style.background = `var(--${tone}-wash)`;
+  badge.style.borderColor = `var(--${tone}-line)`;
+  badge.style.color = `var(--${tone})`;
+  badge.textContent = `● ${text}`;
 }
-document.addEventListener('DOMContentLoaded', () => {
-  // Patch navigate to auto-load email logs on tab switch
-  const navItems = document.querySelectorAll('.nav-item');
-  navItems.forEach(item => {
-    if (item.getAttribute('onclick')?.includes("'email'")) {
-      item.addEventListener('click', () => setTimeout(() => { loadEmailLogs(); loadEmailAggStats(); }, 100));
-    }
-  });
-});
 
-function openEmailBodyModal(encodedBody) {
+// ─── Open one email ───────────────────────────────────────────────────────────
+async function openEmailLog(id) {
   const iframe = document.getElementById('email-body-iframe');
-  if (iframe) {
-    iframe.srcdoc = decodeURIComponent(encodedBody);
-  }
+  if (iframe) iframe.srcdoc = '<p style="font-family:sans-serif;color:#71717a;padding:24px;">Loading…</p>';
   openModal('email-body-modal');
+  try {
+    const e = await api(`/api/admin/email/logs/${Number(id)}`);
+    if (iframe) iframe.srcdoc = e.body || '<p style="font-family:sans-serif;padding:24px;">No copy of this email was stored.</p>';
+  } catch (err) {
+    if (iframe) iframe.srcdoc = `<p style="font-family:sans-serif;color:#b91c1c;padding:24px;">${esc(err.message)}</p>`;
+  }
+}
+
+// ─── Failed emails ────────────────────────────────────────────────────────────
+const FAILED_GROUPS = [
+  { key: 'needs_action', label: 'Needs action', tone: 'danger', empty: 'Nothing to resend. Every failed email is handled.' },
+  { key: 'retrying',     label: 'Retrying',     tone: 'warn',   empty: 'Nothing waiting for an automatic retry.' },
+  { key: 'no_action',    label: 'No action needed', tone: 'neutral', empty: 'None.' },
+  { key: 'resolved',     label: 'Resolved later', tone: 'ok',   empty: 'None.' },
+];
+let _failedData = null;
+let _failedGroup = 'needs_action';
+
+async function loadFailedEmails() {
+  const grid = document.getElementById('failed-email-grid');
+  if (!grid) return;
+  grid.innerHTML = LOADING_CARDS;
+  try {
+    _failedData = await api('/api/admin/email/failed');
+    renderFailedEmails();
+  } catch (err) {
+    grid.innerHTML = emptyCards('⚠️', esc(err.message));
+  }
+}
+
+function setFailedGroup(key) {
+  _failedGroup = key;
+  renderFailedEmails();
+}
+
+function renderFailedEmails() {
+  const grid = document.getElementById('failed-email-grid');
+  const chips = document.getElementById('failed-email-chips');
+  const btn = document.getElementById('failed-resend-all-btn');
+  if (!grid || !_failedData) return;
+  const counts = _failedData.counts || {};
+  if (chips) chips.innerHTML = FAILED_GROUPS.map(g => {
+    const on = g.key === _failedGroup;
+    return `<button type="button" class="chip${on ? ' is-on' : ''}" aria-pressed="${on}" onclick="setFailedGroup('${g.key}')">${esc(g.label)} · ${Number(counts[g.key] || 0)}</button>`;
+  }).join('');
+  if (btn) btn.hidden = !(counts.needs_action > 0);
+  const group = FAILED_GROUPS.find(g => g.key === _failedGroup);
+  const rows = (_failedData.groups || {})[_failedGroup] || [];
+  if (!rows.length) { grid.innerHTML = emptyCards(_failedGroup === 'needs_action' ? '✅' : '📭', esc(group.empty)); return; }
+  grid.innerHTML = rows.map(log => {
+    const t = EMAIL_TYPE_LABELS[log.email_type] || { label: log.email_type, color: 'var(--text-3)', bg: 'var(--neutral-wash)' };
+    const reason = log.status === 'queued'
+      ? `<span style="padding:2px 8px;border-radius:10px;background:var(--warn-wash);color:var(--warn);font-size:0.72rem;font-weight:600;">⏳ ${log.next_attempt_at ? 'Next try ' + esc(fmtDateTime(log.next_attempt_at)) : 'Queued'}</span>`
+      : `<span style="padding:2px 8px;border-radius:10px;background:var(--danger-wash);color:var(--danger);font-size:0.72rem;font-weight:600;">❌ Failed</span>` + emailFailureDetail(log, _failedGroup === 'needs_action');
+    const why = `<div style="font-size:0.74rem;color:var(--text-secondary);margin-top:6px;">${esc(log.why || '')}</div>`;
+    return emailCard(log, reason, t, why);
+  }).join('') + (_failedData.capped ? `<div class="sc-empty"><div>Showing the newest ${rows.length}. Older failures are in the log below.</div></div>` : '');
+}
+
+async function resendAllFailed(btn) {
+  const n = (_failedData?.counts || {}).needs_action || 0;
+  if (!n || !confirm(`Resend ${n} failed email${n === 1 ? '' : 's'} now?`)) return;
+  if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+  try {
+    const r = await api('/api/admin/email/failed/resend', { method: 'POST' });
+    const msg = `${r.sent} sent${r.failed ? `, ${r.failed} failed` : ''}${r.left ? `, ${r.left} left (out of credits?)` : ''}`;
+    toast(msg, r.failed ? 'error' : undefined);
+  } catch (err) {
+    toast(`Resend failed: ${err.message}`, 'error');
+  }
+  if (btn) { btn.disabled = false; btn.textContent = '↻ Resend all that need it'; }
+  loadFailedEmails();
+  loadEmailLogs(_emailLogOffset);
 }

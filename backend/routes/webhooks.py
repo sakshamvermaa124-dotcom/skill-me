@@ -95,6 +95,10 @@ async def _apply_event(payload: dict) -> None:
         if event in _BOUNCE_TYPES:
             sets.append("bounce_type = ?")
             params.append(_BOUNCE_TYPES[event])
+    if event in ("delivered", "opened", "click", "clicked"):
+        # Proof it went out. If our own "sent" update was lost (a DB blip, a restart mid-send),
+        # the row would otherwise stay 'pending' forever.
+        sets.append("status = CASE WHEN status = 'pending' THEN 'sent' ELSE status END")
 
     params.append(log_id)
     try:

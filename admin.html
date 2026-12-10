@@ -440,21 +440,21 @@
         </div>
       </div>
 
-      <!-- ─── EMAIL DIRECTORY ─── -->
-      <div class="panel" style="margin-top:24px;">
+      <!-- ─── FAILED EMAILS ─── -->
+      <div class="panel" style="margin-top:24px;" id="failed-emails-panel">
         <div class="panel-header">
           <div>
-            <div class="panel-title">📇 Email Directory</div>
-            <div class="panel-subtitle">Every student's email address with their send/delivery health at a glance</div>
+            <div class="panel-title">⚠️ Failed emails</div>
+            <div class="panel-subtitle">Every email that didn't go out, sorted by what to do about it. Click a name to open their journey.</div>
           </div>
-          <button class="btn btn-secondary" onclick="loadEmailDirectory()" style="font-size:0.8rem;padding:6px 14px;">↻ Refresh</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-primary" id="failed-resend-all-btn" onclick="resendAllFailed(this)" style="font-size:0.8rem;padding:6px 14px;" hidden>↻ Resend all that need it</button>
+            <button class="btn btn-secondary" onclick="loadFailedEmails()" style="font-size:0.8rem;padding:6px 14px;">↻ Refresh</button>
+          </div>
         </div>
         <div class="panel-body">
-          <div class="filter-row" style="margin-bottom:14px;">
-            <input type="text" class="search-input" id="email-directory-search" aria-label="Search email directory" placeholder="Search by name, email or domain..." oninput="debounceEmailDirectory()" />
-          </div>
-          <div class="sc-grid" id="email-directory-grid"></div>
-          <div id="email-directory-pagination" style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;font-size:0.82rem;color:var(--text-secondary);"></div>
+          <div class="chip-row" id="failed-email-chips" role="group" aria-label="Which failed emails"></div>
+          <div class="sc-grid" id="failed-email-grid"></div>
         </div>
       </div>
 
@@ -480,16 +480,24 @@
               <option value="weekly_tasks">Weekly Tasks</option>
               <option value="certificate_ready">Certificate Ready</option>
               <option value="github_invite_reminder">Invite Reminder</option>
+              <option value="otp_login">Login code</option>
+              <option value="task_reminder">Task Reminder</option>
+              <option value="submission_feedback">Submission feedback</option>
+              <option value="task_approved">Task Approved</option>
+              <option value="task_rejected">Task Rejected</option>
+              <option value="credentials_waiting">Credentials waiting</option>
+              <option value="next_internship_invite">Next internship invite</option>
               <option value="test">Test Email</option>
             </select>
             <input type="text" id="email-log-recipient-filter" aria-label="Filter by recipient" class="search-input"
-              placeholder="Filter by email address..." oninput="debounceEmailLogs()"
+              placeholder="Email address, or how it starts..." oninput="debounceEmailLogs()"
               style="max-width:320px;" />
             <select id="email-log-status-filter" aria-label="Filter by delivery status" class="filter-select" onchange="loadEmailLogs()" style="min-width:0;">
               <option value="">All Status</option>
               <option value="sent">Sent ✅</option>
               <option value="failed">Failed ❌</option>
               <option value="queued">Queued / retrying ⏳</option>
+              <option value="pending">Sending now</option>
             </select>
           </div>
           <div id="email-log-stats" style="display:flex;gap:12px;margin-bottom:16px;flex-wrap:wrap;"></div>
@@ -693,14 +701,14 @@
 </div>
 
 <script src="config.js?v=a6d0001538" defer></script>
-<script src="admin.js?v=57e8657ca6" defer></script>
-<script src="admin-email.js?v=1ed7cee67a" defer></script>
+<script src="admin.js?v=fd9b13909d" defer></script>
+<script src="admin-email.js?v=76265aeda0" defer></script>
 <script src="admin-recovery.js?v=8be44ae151" defer></script>
 <script src="admin-geo.js?v=d5f0a5e3b7" defer></script>
 <script src="admin-analytics.js?v=139215f89e" defer></script>
 <script src="admin-website.js?v=04cc510f6a" defer></script>
 <script src="admin-sources.js?v=83e2bd88fe" defer></script>
-<script src="admin-student.js?v=6055f0dd8f" defer></script>
+<script src="admin-student.js?v=8fb3528607" defer></script>
 </body>
 </html>
 

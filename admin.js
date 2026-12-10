@@ -170,7 +170,7 @@ function navigate(page) {
   if (page === 'alumni') loadAlumni();
   if (page === 'analytics' && window.loadAnalytics) loadAnalytics();
   if (page === 'recovery' && window.loadRecovery) loadRecovery();
-  if (page === 'email') { loadEmailStatus(); loadEmailQuota(); loadEmailDirectory(); loadEmailLogs(); loadEmailAggStats(); }
+  if (page === 'email') { loadEmailQuota(); loadFailedEmails(); loadEmailLogs(); loadEmailAggStats(); } // once each, all in admin-email.js
   if (page === 'submissions') loadSubmissions();
   if (page === 'urgent-requests') loadUrgentRequests();
   if (page === 'change-requests') loadChangeRequests();
@@ -620,7 +620,27 @@ function refreshStudentViews() {
   if (currentPage === 'students') loadStudents(true);
   if (currentPage === 'alumni') loadAlumni(true);
   if (window.refreshStudentSheet) refreshStudentSheet();
-  loadStats();
+  refreshCounts();
+}
+
+// After an action (approve, reject, enrol, resolve…) only the numbers need refreshing. On the
+// Overview page that is the full /stats; anywhere else just the sidebar badges, from the cheap
+// /badges endpoint. Every admin write empties the server's read cache, so calling /stats here
+// cost a full recompute (~12,700 Turso rows) per click. Several actions in a row (bulk reviews)
+// share one request.
+let _countsTimer = null;
+function refreshCounts() {
+  clearTimeout(_countsTimer);
+  _countsTimer = setTimeout(async () => {
+    if (currentPage === 'overview') return loadStats(true);
+    try {
+      const b = await api('/api/admin/badges');
+      setNavBadge('pending-badge', b.pending_applications);
+      setNavBadge('submissions-badge', b.pending_submissions);
+      updateUrgentRequestsBadge(b.pending_urgent_requests || 0);
+      setNavBadge('change-requests-badge', b.pending_change_requests || 0);
+    } catch (e) { /* badges are a nicety; the page itself already shows the change */ }
+  }, 600);
 }
 
 // ─── PAGINATION ───
@@ -1400,28 +1420,7 @@ async function enrollStudent(studentId, name, btn) {
 }
 
 // ─── EMAIL SETTINGS ───
-async function loadEmailStatus() {
-  const badge = document.getElementById('email-status-badge');
-  const fromEl = document.getElementById('email-from-display');
-  if (!badge) return;
-  try {
-    // Try sending a test via a simple health ping to the backend
-    const res = await fetch(`${API}/api/admin/stats`, { headers: { 'X-Admin-Key': adminKey } });
-    if (res.ok) {
-      badge.style.background = 'var(--ok-wash)';
-      badge.style.borderColor = 'var(--ok-line)';
-      badge.style.color = 'var(--ok)';
-      badge.textContent = '\u25cf Email Enabled';
-    }
-  } catch(e) {
-    badge.style.background = 'var(--danger-wash)';
-    badge.style.borderColor = 'var(--danger-line)';
-    badge.style.color = 'var(--danger)';
-    badge.textContent = '\u25cf Offline';
-  }
-  // Show from email from .env config — we can infer from backend info
-  if (fromEl) fromEl.textContent = 'noreply@skillme.in';
-}
+// The status badge and From address are filled by loadEmailQuota (admin-email.js).
 
 async function sendTestEmail() {
   const input = document.getElementById('test-email-input');
@@ -1461,158 +1460,6 @@ async function sendTestEmail() {
   }
 }
 
-// ─── EMAIL DIRECTORY (per-student contact + delivery health) ───
-const emailDirectoryState = { page: 1, q: '', total: 0, totalPages: 1, limit: STUDENTS_PAGE_SIZE };
-let _emailDirReq = 0;
-
-async function loadEmailDirectory(silent = false) {
-  const grid = document.getElementById('email-directory-grid');
-  if (!grid) return;
-  if (!silent) grid.innerHTML = LOADING_CARDS;
-  const reqId = ++_emailDirReq;
-  const params = new URLSearchParams({ page: emailDirectoryState.page, limit: emailDirectoryState.limit });
-  if (emailDirectoryState.q) params.set('q', emailDirectoryState.q);
-  try {
-    const data = await api(`/api/admin/email/directory?${params}`);
-    if (reqId !== _emailDirReq) return;
-    emailDirectoryState.total = data.total || 0;
-    emailDirectoryState.totalPages = data.total_pages || 1;
-    if (!data.students.length && emailDirectoryState.page > 1 && emailDirectoryState.total) {
-      emailDirectoryState.page = emailDirectoryState.totalPages;
-      return loadEmailDirectory(silent);
-    }
-    renderEmailDirectory(data.students || []);
-    renderPager('email-directory-pagination', emailDirectoryState, 'goToEmailDirectoryPage');
-  } catch(e) {
-    if (reqId !== _emailDirReq) return;
-    grid.innerHTML = emptyCards('⚠️', esc(e.message));
-  }
-}
-
-function renderEmailDirectory(students) {
-  const grid = document.getElementById('email-directory-grid');
-  if (!grid) return;
-  if (!students.length) { grid.innerHTML = emptyCards('📭', 'No students found'); return; }
-  grid.innerHTML = students.map(s => {
-    const full = `${s.first_name || ''} ${s.last_name || ''}`.trim();
-    const stat = (label, n, tone) => `<div class="sc-mini ${n ? `is-${tone}` : ''}"><b>${Number(n) || 0}</b><span>${label}</span></div>`;
-    return `
-    <article class="sc-card"${cardOpen(s.id)}>
-      ${personTop(full, s.id, esc(s.email), studentStatusBadge(s.status))}
-      <div class="sc-tags"><span class="sc-tag is-track">${esc(s.domain || '—')}</span></div>
-      <div class="sc-minis">${stat('emails', s.emails_sent, 'ok')}${stat('failed', s.emails_failed, 'warn')}${stat('bounced', s.emails_bounced, 'danger')}</div>
-      <div class="sc-foot"><span class="sc-when">${s.last_email_type ? `Last: ${esc(s.last_email_type)} · ${fmtDate(s.last_email_at)}` : 'No emails yet'}</span>
-        <div class="sc-actions"><button class="pill-btn is-soft" onclick="event.stopPropagation();openStudent(${Number(s.id)})">Journey →</button></div></div>
-    </article>`;
-  }).join('');
-}
-
-function goToEmailDirectoryPage(page) {
-  emailDirectoryState.page = Math.max(1, Math.min(page, emailDirectoryState.totalPages || 1));
-  loadEmailDirectory();
-}
-
-const _debouncedEmailDirSearch = debounce(() => loadEmailDirectory(), 300);
-function debounceEmailDirectory() {
-  emailDirectoryState.q = (document.getElementById('email-directory-search')?.value || '').trim();
-  emailDirectoryState.page = 1;
-  _debouncedEmailDirSearch();
-}
-
-// ─── EMAIL SEND LOG ───
-const emailLogState = { page: 1, total: 0, totalPages: 1, limit: 50 };
-let _emailLogReq = 0;
-
-async function loadEmailLogs(silent = false) {
-  const tbody = document.getElementById('email-log-tbody');
-  if (!tbody) return;
-  if (!silent) {
-    tbody.innerHTML = `<tr><td colspan="7"><div class="loading-overlay"><div class="spinner"></div></td></tr>`;
-  }
-  const reqId = ++_emailLogReq;
-  const type = document.getElementById('email-log-type-filter')?.value || '';
-  const recipient = (document.getElementById('email-log-recipient-filter')?.value || '').trim();
-  const status = document.getElementById('email-log-status-filter')?.value || '';
-  const params = new URLSearchParams({ page: emailLogState.page, limit: emailLogState.limit });
-  if (type) params.set('email_type', type);
-  if (recipient) params.set('recipient', recipient);
-  if (status) params.set('status', status);
-  try {
-    const data = await api(`/api/admin/email/logs?${params}`);
-    if (reqId !== _emailLogReq) return;
-    emailLogState.total = data.total || 0;
-    emailLogState.totalPages = data.total_pages || 1;
-    renderEmailLogs(data.logs || []);
-    renderPager('email-log-pagination', emailLogState, 'goToEmailLogPage');
-  } catch(e) {
-    if (reqId !== _emailLogReq) return;
-    tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="empty-state-text">${esc(e.message)}</div></div></td></tr>`;
-  }
-}
-
-function renderEmailLogs(logs) {
-  const tbody = document.getElementById('email-log-tbody');
-  if (!tbody) return;
-  if (!logs.length) {
-    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--text-secondary);padding:32px;">No emails match these filters.</td></tr>`;
-    return;
-  }
-  tbody.innerHTML = logs.map(l => {
-    const statusChip = l.status === 'sent'
-      ? `<span style="color:var(--ok);font-weight:600;">Sent</span>`
-      : `<span style="color:var(--danger);font-weight:600;" title="${esc(l.error_message || '')}">Failed</span>`;
-    const engagement = [];
-    if (l.delivered_at) engagement.push('📬 Delivered');
-    if (l.opened_at) engagement.push(`👁️ Opened${l.opened_count > 1 ? ' x' + l.opened_count : ''}`);
-    if (l.clicked_at) engagement.push(`🖱️ Clicked${l.clicked_count > 1 ? ' x' + l.clicked_count : ''}`);
-    if (l.bounced_at) engagement.push(`⚠️ Bounced${l.bounce_type ? ' (' + esc(l.bounce_type) + ')' : ''}`);
-    if (l.spam_reported_at) engagement.push('🚫 Spam');
-    if (l.unsubscribed_at) engagement.push('✋ Unsubscribed');
-    return `
-    <tr>
-      <td style="font-size:0.78rem;color:var(--text-secondary);">${fmtDate(l.sent_at)}</td>
-      <td style="font-size:0.8rem;">${esc(l.email_type)}</td>
-      <td style="font-size:0.82rem;">${esc(l.recipient_email)}</td>
-      <td style="font-size:0.82rem;color:var(--text-secondary);">${esc(l.subject)}</td>
-      <td style="font-size:0.8rem;color:var(--text-secondary);">${esc(l.student_name || '—')}</td>
-      <td>${statusChip}</td>
-      <td style="font-size:0.72rem;color:var(--text-secondary);">${engagement.join('<br>') || '—'}</td>
-    </tr>`;
-  }).join('');
-}
-
-function goToEmailLogPage(page) {
-  emailLogState.page = Math.max(1, Math.min(page, emailLogState.totalPages || 1));
-  loadEmailLogs();
-}
-
-const _debouncedEmailLogSearch = debounce(() => { emailLogState.page = 1; loadEmailLogs(); }, 300);
-function debounceEmailLogs() { _debouncedEmailLogSearch(); }
-
-async function loadEmailAggStats() {
-  const el = document.getElementById('email-agg-stats');
-  if (!el) return;
-  try {
-    const s = await api('/api/admin/email/stats');
-    const chip = (label, value, color) => `
-      <div style="padding:10px 16px;border-radius:8px;background:${tint(color,10)};border:1px solid ${tint(color,30)};font-size:0.8rem;min-width:110px;">
-        <div style="color:var(--text-secondary);font-size:0.68rem;text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px;">${label}</div>
-        <div style="color:${color};font-weight:700;font-size:1.05rem;">${(value ?? 0).toLocaleString()}</div>
-      </div>`;
-    el.innerHTML = [
-      chip('Total Sent', s.total, 'var(--accent-text)'),
-      chip('Delivered', s.delivered, 'var(--ok)'),
-      chip('Opened', s.opened, 'var(--info)'),
-      chip('Clicked', s.clicked, 'var(--violet)'),
-      chip('Failed', s.failed, 'var(--danger)'),
-      chip('Bounced', s.bounced, 'var(--warn)'),
-      chip('Spam Reports', s.spam_reported, 'var(--danger)'),
-    ].join('');
-  } catch(e) {
-    el.innerHTML = `<div class="empty-state-text" style="font-size:0.8rem;">${esc(e.message)}</div>`;
-  }
-}
-
 // ─── SUBMISSIONS (LinkedIn URL Review Queue) ───
 let allSubmissions = [];
 let selectedSubmissionIds = new Set();
@@ -1620,6 +1467,8 @@ let allUrgentRequests = [];
 
 // Submissions page view: 'all' (the review queue) or 'multiple' (grouped by person, see Multiple tries).
 let submissionsView = 'all';
+// Reviewed tabs (approved / rejected / all) show only the newest 200; total is how many exist.
+let submissionsMeta = { total: 0, newestFirst: false };
 let multiSubGroups = [];
 
 function setSubmissionsView(view) {
@@ -1648,6 +1497,7 @@ async function loadSubmissions() {
     } else {
       const data = await api(`/api/admin/submissions${qs}`);
       allSubmissions = data.submissions || [];
+      submissionsMeta = { total: data.total ?? allSubmissions.length, newestFirst: !!data.newest_first };
     }
     renderSubmissions(allSubmissions);
   } catch(e) {
@@ -1660,7 +1510,13 @@ function renderSubmissions(submissions) {
   if (!grid) return;
   if (submissionsView === 'multiple') return renderMultiSubmissions(submissions);
   const count = document.getElementById('submissions-count');
-  if (count) count.textContent = submissions.length ? `${submissions.length} submission${submissions.length === 1 ? '' : 's'} · oldest first` : '';
+  if (count) {
+    const n = submissions.length, total = submissionsMeta.total || n;
+    count.textContent = !n ? ''
+      : submissionsMeta.newestFirst
+        ? (total > n ? `Newest ${n} of ${total.toLocaleString()} · newest first` : `${n} submission${n === 1 ? '' : 's'} · newest first`)
+        : `${n} submission${n === 1 ? '' : 's'} · oldest first`;
+  }
   if (!submissions.length) {
     grid.innerHTML = emptyCards('🌿', 'Nothing here. All caught up!');
     return;
@@ -1775,7 +1631,7 @@ function markSubmissionReviewed(id, status) {
   }
   renderSubmissions(allSubmissions);
   updateSubmissionsBulkBar();
-  loadStats(true);
+  refreshCounts();
 }
 
 async function approveSubmission(id) {
@@ -1821,7 +1677,7 @@ async function bulkApproveSubmissions() {
     });
     toast(`Approved ${ids.length} submission${ids.length !== 1 ? 's' : ''}`);
     loadSubmissions();
-    loadStats(true);
+    refreshCounts();
   } catch(e) {
     toast(e.message, 'error');
   }
@@ -1839,7 +1695,7 @@ async function bulkRejectSubmissions() {
     });
     toast(`Rejected ${ids.length} submission${ids.length !== 1 ? 's' : ''}`);
     loadSubmissions();
-    loadStats(true);
+    refreshCounts();
   } catch(e) {
     toast(e.message, 'error');
   }
@@ -1903,7 +1759,7 @@ async function fulfillUrgentRequest(id) {
     await api(`/api/admin/urgent-requests/${id}/fulfill`, { method: 'POST', body: JSON.stringify({ admin_note: adminNote }) });
     toast('Request fulfilled — payment unlocked');
     loadUrgentRequests();
-    loadStats(true);
+    refreshCounts();
   } catch(e) {
     toast(e.message, 'error');
   }
@@ -1916,7 +1772,7 @@ async function rejectUrgentRequest(id) {
     await api(`/api/admin/urgent-requests/${id}/reject`, { method: 'POST', body: JSON.stringify({ admin_note: adminNote }) });
     toast('Request rejected');
     loadUrgentRequests();
-    loadStats(true);
+    refreshCounts();
   } catch(e) {
     toast(e.message, 'error');
   }
@@ -1985,7 +1841,7 @@ async function decideChangeRequest(id, action) {
     await api(`/api/admin/change-requests/${id}/${action}`, { method: 'POST', body: JSON.stringify({ admin_note: note || null }) });
     toast(action === 'approve' ? 'Approved and applied' : 'Rejected');
     loadChangeRequests();
-    loadStats(true);
+    refreshCounts();
   } catch (e) {
     toast(e.message, 'error');
     row?.querySelectorAll('button').forEach(b => { b.disabled = false; });

@@ -26,6 +26,14 @@ router = APIRouter(prefix="/api/admin/activation", tags=["admin-activation"])
 PAGE_MAX = 100
 
 
+async def _cached_raw() -> dict:
+    """The admin panel's shared analytics snapshot (routes.admin._dataset): cached briefly,
+    dropped on every admin change, and one load serves Overview, Analytics and Recovery."""
+    from routes.admin import _dataset
+    raw, _students = await _dataset()
+    return raw
+
+
 def _iso(t):
     return t.isoformat() + "Z" if t else None
 
@@ -69,7 +77,7 @@ def _mode_info(cfg: dict) -> dict:
 
 @router.get("/summary", summary="Stage counts, mode and last run")
 async def summary(include_test: bool = False, _: str = Depends(require_admin)):
-    rows, cfg = await seg.load_recovery_rows(include_test=include_test)
+    rows, cfg = await seg.load_recovery_rows(include_test=include_test, raw=await _cached_raw())
     s = seg.summarize(rows)
     last = await db.fetch_one("SELECT value FROM engagement_settings WHERE key = 'last_run'")
     open_support = await db.fetch_one("SELECT COUNT(*) AS n FROM support_requests WHERE status = 'open'")
@@ -96,7 +104,7 @@ async def students(
 ):
     if stage and stage not in seg.STAGE_LABELS:
         raise HTTPException(status_code=400, detail="Unknown stage.")
-    rows, _cfg = await seg.load_recovery_rows(include_test=include_test)
+    rows, _cfg = await seg.load_recovery_rows(include_test=include_test, raw=await _cached_raw())
     out = seg.filter_rows(rows, stage=stage, domain=domain, enrolled_from=enrolled_from, enrolled_to=enrolled_to,
                           activity=activity, milestone=milestone, eligibility_=eligibility, inactive=inactive, q=q)
     # Open internships first (those are actionable), longest-idle first within each group
@@ -110,7 +118,7 @@ async def students(
 
 @router.get("/students/{student_id}", summary="One student's recovery detail")
 async def student_detail(student_id: int, _: str = Depends(require_admin)):
-    rows, cfg = await seg.load_recovery_rows(include_test=True)
+    rows, cfg = await seg.load_recovery_rows(include_test=True, raw=await _cached_raw())
     r = next((x for x in rows if x["id"] == student_id), None)
     if not r:
         raise HTTPException(status_code=404, detail="Student is not enrolled.")

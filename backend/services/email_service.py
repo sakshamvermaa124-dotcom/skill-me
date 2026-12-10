@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import smtplib
 import ssl
 from contextlib import contextmanager
@@ -471,11 +472,14 @@ async def _send_and_log(
     Deduplicates non-OTP emails (welcome, certificate_ready, task_assigned) to prevent duplicate emails.
     """
     # Deduplication guard for single-event emails
-    if email_type in ("certificate_ready", "welcome", "task_assigned", "dates_update"):
+    if email_type in ("certificate_ready", "welcome", "task_assigned", "dates_update", "next_internship_invite"):
         try:
             from db.database import db
-            query = """SELECT id FROM email_logs 
-                       WHERE recipient_email = ? AND email_type = ? AND status = 'sent'"""
+            # lower(recipient_email) + status is idx_email_logs_recipient_lower: reads this person's
+            # rows only. Written as `recipient_email = ? AND status = 'sent'`, SQLite chose the
+            # status index and walked every sent email (~1,100-14,000 rows per check, 10 Dec).
+            query = """SELECT id FROM email_logs
+                       WHERE lower(recipient_email) = lower(?) AND status = 'sent' AND email_type = ?"""
             params = [to_email, email_type]
             if student_id is not None:
                 query += " AND student_id = ?"
@@ -530,11 +534,18 @@ async def _send_and_log(
         if log_id:
             # A failure is scheduled for an automatic resend (see retry_failed_emails)
             resend_at = None if success else _first_auto_resend_at(email_type, error)
-            await db.execute(
-                "UPDATE email_logs SET status = ?, message_tag = ?, smtp_account = ?, error_message = ?, "
-                "next_attempt_at = ? WHERE id = ?",
-                ("sent" if success else "failed", tag, account, error, resend_at, log_id),
-            )
+            final = ("UPDATE email_logs SET status = ?, message_tag = ?, smtp_account = ?, error_message = ?, "
+                     "next_attempt_at = ? WHERE id = ?",
+                     ("sent" if success else "failed", tag, account, error, resend_at, log_id))
+            try:
+                await db.execute(*final)
+            except Exception as first_exc:
+                # One blip here used to leave the row 'pending' forever although the email went
+                # out (25 rows on 10 Dec, 20 of them delivered). Retry once; if that fails too,
+                # _recover_stale_outbox settles the row from Brevo's webhook data.
+                logger.warning("Email log %s: final update failed, retrying: %s", log_id, first_exc)
+                await asyncio.sleep(1)
+                await db.execute(*final)
         else:
             # Pre-log insert failed — fall back to a single post-send insert (no tracking tag)
             await db.insert(
@@ -588,21 +599,35 @@ def _utc_str(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
 
+INTERRUPTED_ERROR = ("interrupted: the server stopped while sending this email, and Brevo never "
+                     "reported it delivered. It may not have gone out")
+
+
 async def _recover_stale_outbox(db) -> int:
-    """Outbox rows stuck in 'pending' (the sender died mid-send) go back to 'queued' — unless a
-    Brevo webhook already reported them, which proves the send went through."""
+    """Rows stuck in 'pending' for 10+ minutes: the sender died mid-send, or its final update failed.
+      • a Brevo webhook already reported the email (delivered, opened, ...): it went out -> 'sent'
+      • an outbox row (claimed): back to 'queued', the outbox sends it again
+      • an inline row (welcome, reminder, OTP, ...): 'failed' with a clear reason and no automatic
+        resend, because it may have gone out. It shows under Failed emails for an admin to decide.
+    Reads only 'pending' rows (idx_email_logs_status), so it costs ~nothing once they're settled."""
     cutoff = _utc_str(datetime.now(timezone.utc) - timedelta(minutes=OUTBOX_STALE_MINUTES))
-    where = "status = 'pending' AND claim_token IS NOT NULL AND claimed_at < ?"
-    stale = await db.fetch_one(f"SELECT COUNT(*) AS n FROM email_logs WHERE {where}", (cutoff,))
+    stale_claimed = "status = 'pending' AND claim_token IS NOT NULL AND claimed_at < ?"
+    stale_inline = "status = 'pending' AND claim_token IS NULL AND sent_at < ?"
+    stale = await db.fetch_one(
+        f"SELECT COUNT(*) AS n FROM email_logs WHERE ({stale_claimed}) OR ({stale_inline})", (cutoff, cutoff))
     n = int((stale or {}).get("n") or 0)
     if n:
+        reported = "(last_event IS NOT NULL OR delivered_at IS NOT NULL)"
         await db.execute(
-            f"UPDATE email_logs SET status = 'sent', claim_token = NULL "
-            f"WHERE {where} AND (last_event IS NOT NULL OR delivered_at IS NOT NULL)", (cutoff,))
+            f"UPDATE email_logs SET status = 'sent', claim_token = NULL, error_message = NULL "
+            f"WHERE (({stale_claimed}) OR ({stale_inline})) AND {reported}", (cutoff, cutoff))
         await db.execute(
             f"UPDATE email_logs SET status = 'queued', claim_token = NULL, next_attempt_at = NULL "
-            f"WHERE {where}", (cutoff,))
-        logger.warning("Outbox: recovered %d email(s) interrupted mid-send", n)
+            f"WHERE {stale_claimed}", (cutoff,))
+        await db.execute(
+            f"UPDATE email_logs SET status = 'failed', error_message = ?, next_attempt_at = NULL "
+            f"WHERE {stale_inline}", (INTERRUPTED_ERROR, cutoff))
+        logger.warning("Outbox: settled %d email(s) interrupted mid-send", n)
     return n
 
 
@@ -1002,6 +1027,63 @@ def _domain_label(domain: str) -> str:
     return mapping.get(domain, domain.replace("-", " ").title())
 
 
+# ── Next-track suggestions (kept in step with dashboard-internships.js: TRACKS / NEXT / POPULAR) ──
+# Labels are the ones the quiz shows, because every suggestion links straight into the quiz.
+TRACK_LABELS = {
+    "web-dev": "Full Stack Engineer", "python": "Python Engineering", "ml": "Machine Learning",
+    "devops": "DevOps / CI-CD", "ui-ux": "UI/UX Design", "react": "Frontend Engineer",
+    "nodejs": "Backend Engineer", "java": "Java / Spring Boot", "data-science": "Data Science",
+    "flutter": "App Developer", "cpp": "C++ / Algorithms", "cloud": "Cloud / AWS",
+    "cybersecurity": "Cybersecurity", "genai": "Generative AI", "sql": "SQL / Databases",
+    "ai-engineer": "AI Engineer", "fde": "Forward Deployed Engineer", "sde": "SDE / SWE",
+    "ai-pm": "AI Product Management", "qa": "Software Quality",
+}
+NEXT_TRACKS = {
+    "web-dev": ["react", "nodejs", "devops"], "python": ["data-science", "ml", "genai"],
+    "ml": ["genai", "ai-engineer", "data-science"], "data-science": ["ml", "sql", "genai"],
+    "react": ["nodejs", "web-dev", "ui-ux"], "nodejs": ["react", "devops", "sql"],
+    "java": ["sde", "sql", "devops"], "devops": ["cloud", "cybersecurity", "sde"],
+    "cloud": ["devops", "cybersecurity", "ai-engineer"], "cybersecurity": ["devops", "cloud", "python"],
+    "ui-ux": ["react", "ai-pm", "web-dev"], "flutter": ["react", "nodejs", "ui-ux"],
+    "cpp": ["sde", "python", "java"], "genai": ["ai-engineer", "ml", "fde"],
+    "sql": ["data-science", "python", "nodejs"], "ai-engineer": ["genai", "fde", "ml"],
+    "fde": ["ai-engineer", "genai", "sde"], "sde": ["cpp", "java", "devops"],
+    "ai-pm": ["genai", "ui-ux", "ai-engineer"], "qa": ["sde", "devops", "python"],
+}
+POPULAR_TRACKS = ["genai", "ai-engineer", "sde", "data-science", "react", "devops", "python"]
+
+
+def track_slug(domain: str | None) -> str | None:
+    """A stored domain ('web-dev', 'Flutter / Mobile', 'Data Science', ...) as a quiz slug."""
+    raw = (domain or "").strip().lower()
+    if raw in TRACK_LABELS:
+        return raw
+    dashed = re.sub(r"[^a-z0-9+]+", "-", raw).strip("-")
+    if dashed in TRACK_LABELS:
+        return dashed
+    label = _domain_label(domain or "").lower()
+    for slug, name in TRACK_LABELS.items():
+        if name.lower() in (raw, label) or _domain_label(slug).lower() in (raw, label):
+            return slug
+    return None
+
+
+def next_track_picks(done: str | None, held: set[str] | None = None, n: int = 3) -> list[str]:
+    """Up to n tracks to suggest after `done`, skipping any the person already holds."""
+    held = set(held or ()) | ({done} if done else set())
+    picks: list[str] = []
+    for s in NEXT_TRACKS.get(done or "", []) + POPULAR_TRACKS:
+        if len(picks) < n and s not in held and s not in picks:
+            picks.append(s)
+    return picks
+
+
+def quiz_link(slug: str | None = None, campaign: str = "next_internship") -> str:
+    """Quiz link for a returning intern (?next=1 keeps them out of the status page)."""
+    q = (f"domain={slug}&" if slug else "") + f"next=1&utm_source=skillme&utm_medium=email&utm_campaign={campaign}"
+    return f"{settings.frontend_url}/quiz?{q}"
+
+
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
@@ -1263,6 +1345,52 @@ class EmailService:
             subject,
             html,
             email_type="credentials_waiting",
+            student_id=student_id,
+            batch_id=batch_id,
+        )
+
+    # Alumni: start a second internship on the same account (scripts/send_next_internship_invite.py)
+    @staticmethod
+    def next_internship_invite(
+        first_name: str,
+        domain: str,
+        email: str,
+        held: set[str] | None = None,
+        student_id: int | None = None,
+    ) -> tuple[str, str]:
+        """(subject, html) for the alumni invite. Rendered separately so the script can check it."""
+        from services.engagement_service import unsubscribe_url
+        done = track_slug(domain)
+        picks = [{"slug": s, "label": TRACK_LABELS[s], "url": quiz_link(s)}
+                 for s in next_track_picks(done, held)]
+        html = _render(
+            "next_internship_invite.html",
+            first_name=first_name,
+            domain_label=_domain_label(domain),
+            picks=picks,
+            browse_url=quiz_link(),
+            dashboard_url=dashboard_link(student_id, src="next_email"),
+            unsubscribe_url=unsubscribe_url(email),
+        )
+        return f"{first_name}, your second internship is open", html
+
+    async def send_next_internship_invite(
+        self,
+        first_name: str,
+        last_name: str,
+        email: str,
+        domain: str,
+        held: set[str] | None = None,
+        student_id: int | None = None,
+        batch_id: int | None = None,
+    ) -> bool:
+        subject, html = self.next_internship_invite(first_name, domain, email, held, student_id)
+        return await _send_and_log(
+            email,
+            f"{first_name} {last_name}",
+            subject,
+            html,
+            email_type="next_internship_invite",
             student_id=student_id,
             batch_id=batch_id,
         )

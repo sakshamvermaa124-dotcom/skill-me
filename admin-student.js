@@ -291,7 +291,7 @@ async function sheetReview(submissionId, action, btn) {
     await api(`/api/admin/submissions/${submissionId}/${action}`, { method: 'POST', body: JSON.stringify(body) });
     toast(action === 'approve' ? 'Week approved 🎉' : 'Week rejected');
     refreshStudentSheet();
-    loadStats(true);
+    refreshCounts();
     if (currentPage === 'submissions') loadSubmissions();
   } catch (e) {
     toast(e.message, 'error');

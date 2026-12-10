@@ -270,6 +270,8 @@ def _reset_db():
     _student_routes._public_cache.clear()  # 5-min homepage feed cache, same reason
     from middleware import admin_cache as _admin_cache
     _admin_cache.clear()  # 60s admin read cache, same reason
+    from routes import admin as _admin_routes
+    _admin_routes._email_stats_cache.clear()  # 10-min email totals cache, same reason
     from services import multiple_tries_service as _mt
     _mt.reset()  # in-memory matching index, same reason
     yield

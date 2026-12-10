@@ -242,9 +242,12 @@ class SubmissionService:
         return results
 
     async def list_submissions(self, status: str | None = None,
-                               student_ids: list[int] | None = None) -> list[dict]:
+                               student_ids: list[int] | None = None,
+                               limit: int | None = None) -> list[dict]:
         """Oldest first. `student_ids` limits it to those students (an indexed lookup per student,
-        so it reads only their submissions); an empty list returns nothing."""
+        so it reads only their submissions); an empty list returns nothing.
+        With `limit`, the newest reviewed (or submitted) first instead, at most `limit` rows:
+        idx_submissions_status_shown serves that order for one status."""
         if student_ids is not None and not student_ids:
             return []
         query = """SELECT sub.*, s.first_name, s.last_name, s.email,
@@ -262,7 +265,11 @@ class SubmissionService:
             params.extend(student_ids)
         if conditions:
             query += " WHERE " + " AND ".join(conditions)
-        query += " ORDER BY sub.submitted_at ASC"
+        if limit:
+            query += " ORDER BY COALESCE(sub.reviewed_at, sub.submitted_at) DESC, sub.id DESC LIMIT ?"
+            params.append(int(limit))
+        else:
+            query += " ORDER BY sub.submitted_at ASC"
         return await db.fetch_all(query, tuple(params))
 
 

@@ -416,6 +416,11 @@ class Database:
             "ALTER TABLE enrollments ADD COLUMN reminders_paused_until TIMESTAMP",
             # v17: failed emails are resent automatically, at most twice (email_service.retry_failed_emails).
             "ALTER TABLE email_logs ADD COLUMN auto_resends INTEGER DEFAULT 0",
+            # v18: the admin email log lists newest first within a status or a type. With only
+            # (status, next_attempt_at) / (email_type), SQLite read every row of that status or
+            # type and sorted it (all ~14,500 'sent' rows, all ~4,300 login codes) to show 20.
+            "CREATE INDEX IF NOT EXISTS idx_email_logs_status_sent ON email_logs(status, sent_at)",
+            "CREATE INDEX IF NOT EXISTS idx_email_logs_type_sent ON email_logs(email_type, sent_at)",
         ]
         # Schedule failures from before v17 for their resends too (idempotent; see the function).
         from services.email_service import auto_resend_backfill_sql
