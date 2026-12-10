@@ -97,7 +97,7 @@ async function loadEmailLogs(offset = 0) {
         return emailCard(log, statusBadge, t);
       }).join('');
     }
-    renderEmailLogPager(pageEl, offset, total);
+    renderEmailLogPager(pageEl, offset, total, data.has_more);
   } catch (err) {
     tbody.innerHTML = emptyCards('⚠️', `Error loading logs: ${esc(err.message)}`);
   }
@@ -119,7 +119,10 @@ function emailCard(log, statusBadge, t, extra = '') {
         </article>`;
 }
 
-function renderEmailLogPager(pageEl, offset, total) {
+// `hasMore` comes from the server fetching one extra row, so Next is exact even while the
+// total (cached for a few minutes) lags behind.
+function renderEmailLogPager(pageEl, offset, total, hasMore) {
+    const more = typeof hasMore === 'boolean' ? hasMore : offset + _emailLogLimit < total;
     if (pageEl) {
       const page = Math.floor(offset / _emailLogLimit) + 1;
       const totalPages = Math.ceil(total / _emailLogLimit);
@@ -129,7 +132,7 @@ function renderEmailLogPager(pageEl, offset, total) {
           <button class="btn btn-ghost" style="padding:4px 12px;font-size:0.78rem;"
             onclick="loadEmailLogs(${Math.max(0, offset - _emailLogLimit)})" ${offset === 0 ? 'disabled' : ''}>← Prev</button>
           <button class="btn btn-ghost" style="padding:4px 12px;font-size:0.78rem;"
-            onclick="loadEmailLogs(${offset + _emailLogLimit})" ${offset + _emailLogLimit >= total ? 'disabled' : ''}>Next →</button>
+            onclick="loadEmailLogs(${offset + _emailLogLimit})" ${more ? '' : 'disabled'}>Next →</button>
         </div>`;
     }
 }

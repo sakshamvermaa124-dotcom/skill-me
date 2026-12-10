@@ -155,6 +155,40 @@ class TestEmailLogList:
         logs = (await client.get("/api/admin/email/logs?status=failed", headers=admin_headers)).json()["logs"]
         assert [l["recipient_email"] for l in logs] == ["new@example.com", "old@example.com"]
 
+    async def test_next_page_is_known_exactly_without_the_total(self, client, admin_headers):
+        for i in range(5):
+            await _log(email=f"p{i}@example.com")
+        get = lambda off: client.get(f"/api/admin/email/logs?limit=2&offset={off}", headers=admin_headers)
+        first, last = (await get(0)).json(), (await get(4)).json()
+        assert first["count"] == 2 and first["has_more"] is True and first["total"] == 5
+        assert last["count"] == 1 and last["has_more"] is False
+
+    async def test_total_is_counted_once_per_filter_not_per_page(self, client, admin_headers, monkeypatch):
+        for i in range(3):
+            await _log(email=f"c{i}@example.com")
+        counts = []
+        real = test_db.fetch_one
+
+        async def spy(query, params=()):
+            if "COUNT(*)" in query and "email_logs" in query:
+                counts.append(query)
+            return await real(query, params)
+
+        monkeypatch.setattr(test_db, "fetch_one", spy)
+        for off in (0, 1, 2, 0):
+            await client.get(f"/api/admin/email/logs?limit=1&offset={off}", headers=admin_headers)
+        assert len(counts) == 1
+        await client.get("/api/admin/email/logs?status=sent", headers=admin_headers)
+        assert len(counts) == 2  # another filter is another count
+
+    async def test_a_new_email_still_shows_even_while_the_total_is_cached(self, client, admin_headers):
+        await _log(email="one@example.com")
+        assert (await client.get("/api/admin/email/logs?limit=1", headers=admin_headers)).json()["total"] == 1
+        await _log(email="two@example.com")
+        page = (await client.get("/api/admin/email/logs?limit=1", headers=admin_headers)).json()
+        # The cached total (1) is stale, but Next is still offered and the total never claims less than is there
+        assert page["has_more"] is True and page["total"] == 2
+
 
 @pytest.mark.admin
 class TestFailedEmails:

@@ -1259,6 +1259,28 @@ async def get_email_quota(_: str = Depends(require_admin)):
 EMAIL_LOGS_PAGE_SIZE = 50
 EMAIL_LOGS_MAX_PAGE_SIZE = 200
 
+# The total under the Send Log is a COUNT(*) over every matching row: unfiltered (or "sent") that
+# is the whole email_logs table, ~15,000 Turso rows, and it ran on every page flip. It's only a
+# display number, so it's kept for a few minutes per filter. Prev/Next don't depend on it: a page
+# fetches one extra row to know whether there is a next page.
+EMAIL_LOG_COUNT_TTL_SECONDS = 300
+_EMAIL_LOG_COUNT_MAX_KEYS = 200
+_email_log_counts: dict[tuple, tuple[float, int]] = {}
+
+
+async def _email_log_total(where: str, params: tuple) -> int:
+    import time
+    key = (where, params)
+    hit = _email_log_counts.get(key)
+    if hit and time.monotonic() - hit[0] < EMAIL_LOG_COUNT_TTL_SECONDS:
+        return hit[1]
+    row = await db.fetch_one(f"SELECT COUNT(*) AS total FROM email_logs el {where}", params)
+    total = int(row["total"]) if row and row["total"] is not None else 0
+    if len(_email_log_counts) >= _EMAIL_LOG_COUNT_MAX_KEYS:
+        _email_log_counts.clear()
+    _email_log_counts[key] = (time.monotonic(), total)
+    return total
+
 # The list never carries bodies: 20 rows with bodies were ~394 KB (10 Dec). A body is fetched
 # only when an admin opens that email (GET /email/logs/{id}).
 _EMAIL_LIST_COLUMNS = """el.id, el.recipient_email, el.recipient_name, el.email_type, el.subject, el.status,
@@ -1330,13 +1352,16 @@ async def get_email_logs(
     where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
     rows = await _email_rows(where, tuple(params), "ORDER BY el.sent_at DESC, el.id DESC LIMIT ? OFFSET ?",
-                             (limit, offset))
-    total_row = await db.fetch_one(f"SELECT COUNT(*) AS total FROM email_logs el {where}", tuple(params))
-    total = int(total_row["total"]) if total_row and total_row["total"] is not None else 0
+                             (limit + 1, offset))
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    # A cached total can be a few minutes behind; never let it contradict what this page shows.
+    total = max(await _email_log_total(where, tuple(params)), offset + len(rows) + (1 if has_more else 0))
 
     return {
         "logs": rows,
         "count": len(rows),
+        "has_more": has_more,
         "total": total,
         "limit": limit,
         "offset": offset,
@@ -1360,6 +1385,7 @@ async def get_email_log(log_id: int, _: str = Depends(require_admin)):
 async def resend_email_log(log_id: int, _: str = Depends(require_admin)):
     """Re-send a failed email with its stored subject and body. Updates the same log row."""
     from services.email_service import resend_failed_email
+    _email_log_counts.clear()
     try:
         return await resend_failed_email(log_id)
     except ValueError as exc:
@@ -1433,6 +1459,7 @@ async def get_failed_emails(_: str = Depends(require_admin)):
 @router.post("/email/failed/resend", summary="Resend every failed email that needs action")
 async def resend_failed_emails(_: str = Depends(require_admin)):
     from services.email_service import resend_failed_email
+    _email_log_counts.clear()
     todo = [r for r in await _failed_emails() if r["group"] == "needs_action"]
     sent, failed, errors = 0, 0, []
     for r in todo:

@@ -272,6 +272,7 @@ def _reset_db():
     _admin_cache.clear()  # 60s admin read cache, same reason
     from routes import admin as _admin_routes
     _admin_routes._email_stats_cache.clear()  # 10-min email totals cache, same reason
+    _admin_routes._email_log_counts.clear()  # 5-min Send Log totals, same reason
     from services import multiple_tries_service as _mt
     _mt.reset()  # in-memory matching index, same reason
     yield
