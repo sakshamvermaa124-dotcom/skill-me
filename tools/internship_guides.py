@@ -799,10 +799,12 @@ GUIDES = [
         jump="See SkillMe's remote SDE internship",  # link to the track page, right under the short answer
         track='software-engineering',
         published='2026-11-28',
-        updated='2026-11-28',
-        title='What Is an SDE Internship and How to Get One (2026) | SkillMe',
-        description='What an SDE internship is, what SDE interns do, the skills and DSA you need, projects to build, '
-                    'how to apply and how interviews work.',
+        updated='2026-12-10',
+        # 10 Dec: #2-3 for 'sde intern meaning' / 'full form' (~300 impressions, 0 clicks in 28 days). The title now
+        # uses searchers' own words and promises more than the one-line definition Google already shows.
+        title='SDE Intern Meaning, Role and How to Get One (2026) | SkillMe',
+        description='SDE intern means Software Development Engineer intern. See what SDE interns do each day, the skills '
+                    'you need and how to land one in 2026.',
         h1='What is an SDE internship, and how do you get one?',
         answer='An SDE internship is a Software Development Engineer internship: a fixed-term role, usually 2 to 6 '
                'months, where a student designs, writes, tests and ships real code on an engineering team. To get one, '
