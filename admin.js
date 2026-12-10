@@ -644,16 +644,25 @@ function refreshCounts() {
 }
 
 // ─── PAGINATION ───
-function renderPager(elId, state, loaderName) {
+// `jump` adds a "Go to page" box. It loads only the page asked for, nothing in between.
+function renderPager(elId, state, loaderName, { jump = false } = {}) {
   const el = document.getElementById(elId);
   if (!el) return;
   if (!state.total) { el.innerHTML = ''; return; }
   const pageSize = state.limit || STUDENTS_PAGE_SIZE;
   const from = (state.page - 1) * pageSize + 1;
   const to = Math.min(state.total, state.page * pageSize);
+  const jumpForm = jump && state.totalPages > 1 ? `
+      <form class="pager-jump" onsubmit="event.preventDefault(); ${loaderName}(parseInt(this.elements.p.value, 10))">
+        <label for="${elId}-jump">Page</label>
+        <input id="${elId}-jump" name="p" type="number" inputmode="numeric" min="1" max="${state.totalPages}"
+          value="${state.page}" aria-label="Page number, 1 to ${state.totalPages}" required>
+        <button type="submit" class="btn btn-ghost btn-sm">Go</button>
+      </form>` : '';
   el.innerHTML = `
     <span>Showing ${from}–${to} of ${state.total} · Page ${state.page} of ${state.totalPages}</span>
-    <div style="display:flex;gap:8px;">
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      ${jumpForm}
       <button class="btn btn-ghost btn-sm" onclick="${loaderName}(${state.page - 1})" ${state.page <= 1 ? 'disabled' : ''}>← Prev</button>
       <button class="btn btn-ghost btn-sm" onclick="${loaderName}(${state.page + 1})" ${state.page >= state.totalPages ? 'disabled' : ''}>Next →</button>
     </div>`;
@@ -666,7 +675,11 @@ function debounce(fn, ms) {
 
 // ─── STUDENTS ───
 let _studentsReq = 0;
-async function loadStudents(silent = false) {
+// `pageOnly`: only the page number changed (Prev, Next, Jump). The total we already have is sent
+// back, so the server skips its COUNT over every matching student; anything else (filters,
+// refresh, after an action) recounts. `after` / `before`: the card Next / Prev starts from, so the
+// server reads just the next page from there instead of stepping over every row before it.
+async function loadStudents(silent = false, { pageOnly = false, after = null, before = null } = {}) {
   const tbody = document.getElementById('students-grid');
   if (!tbody) return;
   if (multiTriesState.on) return loadMultipleTries(silent);
@@ -680,19 +693,29 @@ async function loadStudents(silent = false) {
   if (studentsState.status) params.set('status', studentsState.status);
   if (studentsState.q) params.set('q', studentsState.q);
   if (studentsState.country) params.set('country', studentsState.country);
+  const knownTotal = pageOnly && studentsState.total > 0;
+  if (knownTotal) params.set('known_total', studentsState.total);
+  if (knownTotal && after) { params.set('after_created_at', after.created_at); params.set('after_id', after.id); }
+  else if (knownTotal && before) { params.set('before_created_at', before.created_at); params.set('before_id', before.id); }
   try {
     const data = await api(`/api/admin/students?${params}`);
     if (reqId !== _studentsReq || multiTriesState.on) return; // superseded, or the view switched to Multiple tries
+    // Empty page: rows were deleted (or the total we sent is out of date). Recount, then
+    // step back to the real last page instead of showing an empty page.
+    if (!data.students.length && studentsState.page > 1) {
+      if (knownTotal) return loadStudents(silent);
+      if (data.total) {
+        studentsState.total = data.total;
+        studentsState.totalPages = data.total_pages || 1;
+        studentsState.page = studentsState.totalPages;
+        return loadStudents(silent);
+      }
+    }
     studentsState.total = data.total || 0;
     studentsState.totalPages = data.total_pages || 1;
-    // Deleting the last row of the last page — step back instead of showing an empty page
-    if (!data.students.length && studentsState.page > 1 && studentsState.total) {
-      studentsState.page = studentsState.totalPages;
-      return loadStudents(silent);
-    }
     allStudents = data.students || [];
     renderStudents(allStudents);
-    renderPager('students-pagination', studentsState, 'goToStudentsPage');
+    renderPager('students-pagination', studentsState, 'goToStudentsPage', { jump: true });
   } catch(e) {
     if (reqId !== _studentsReq || multiTriesState.on) return;
     if (!silent) tbody.innerHTML = emptyCards('⚠️', esc(e.message));
@@ -708,8 +731,17 @@ function setStudentsPageSize(value) {
 }
 
 function goToStudentsPage(page) {
-  studentsState.page = Math.max(1, Math.min(page, studentsState.totalPages || 1));
-  loadStudents();
+  if (!Number.isFinite(page)) return;
+  const target = Math.max(1, Math.min(Math.trunc(page), studentsState.totalPages || 1));
+  if (target === studentsState.page) { renderPager('students-pagination', studentsState, 'goToStudentsPage', { jump: true }); return; }
+  // Next / Prev start from the card at that edge of this page (it needs a created_at; every
+  // student has one). Page 1 is always read from the top, which is just as cheap.
+  const edge = target === studentsState.page + 1 ? allStudents[allStudents.length - 1]
+    : target === studentsState.page - 1 && target > 1 ? allStudents[0] : null;
+  const anchor = edge && edge.created_at && edge.id ? edge : null;
+  const forward = target > studentsState.page;
+  studentsState.page = target;
+  loadStudents(false, { pageOnly: true, after: forward ? anchor : null, before: forward ? null : anchor });
 }
 
 const _debouncedStudentSearch = debounce(() => loadStudents(), 300);
@@ -838,7 +870,7 @@ async function loadMultipleTries(silent = false, fresh = false) {
     grid.innerHTML = (data.groups || []).length
       ? data.groups.map(g => mtPersonCard(g)).join('')
       : emptyCards('✨', 'No one has sent more than one task from different emails.');
-    renderPager('students-pagination', multiTriesState, 'goToMultipleTriesPage');
+    renderPager('students-pagination', multiTriesState, 'goToMultipleTriesPage', { jump: true });
   } catch (e) {
     if (reqId !== _multiReq || !multiTriesState.on) return;
     if (!silent) grid.innerHTML = emptyCards('⚠️', esc(e.message));
@@ -926,7 +958,10 @@ function mtSubRow(s, letter) {
 }
 
 function goToMultipleTriesPage(page) {
-  multiTriesState.page = Math.max(1, Math.min(page, multiTriesState.totalPages || 1));
+  if (!Number.isFinite(page)) return;
+  const target = Math.max(1, Math.min(Math.trunc(page), multiTriesState.totalPages || 1));
+  if (target === multiTriesState.page) { renderPager('students-pagination', multiTriesState, 'goToMultipleTriesPage', { jump: true }); return; }
+  multiTriesState.page = target;
   loadMultipleTries();
 }
 

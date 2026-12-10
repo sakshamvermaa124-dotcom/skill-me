@@ -340,6 +340,11 @@ async def list_students(
     page: int | None = None,
     limit: int = STUDENTS_PAGE_SIZE,
     offset: int = 0,
+    known_total: int | None = None,
+    after_created_at: str | None = None,
+    after_id: int | None = None,
+    before_created_at: str | None = None,
+    before_id: int | None = None,
     _: str = Depends(require_admin),
 ):
     """
@@ -348,29 +353,94 @@ async def list_students(
     - q:      case-insensitive search over name, email, college and domain
     - paid:   true → alumni (have a paid certificate), false → everyone else
     - page:   1-based page number (takes precedence over offset)
+    - known_total: the total the panel already has for these filters, sent when only the page
+      changes. Skips the COUNT(*), which reads every matching student.
+    - after_created_at + after_id: Next. The students right after the last card on screen.
+    - before_created_at + before_id: Prev. The students right before the first card on screen.
+    `has_more` says whether there is a next page.
     """
     limit = max(1, min(limit, STUDENTS_MAX_PAGE_SIZE))
     if page is not None:
         offset = (max(1, page) - 1) * limit
     offset = max(0, offset)
+    if known_total is not None and known_total < 0:
+        known_total = None
 
     conditions, params = _student_conditions(status, q, country, paid)
     where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
-    students, count_rows = await db.fetch_batch([(
+    # How the page is found. Every way walks idx_students_created (idx_students_status_created
+    # with a status filter) and runs the per-card subqueries only for the rows it returns:
+    # - Prev/Next start right next to a card already on screen (keyset), so they read one page
+    #   however deep the list is, and never skip or repeat anyone when new students apply.
+    # - A jumped-to page steps over every row before it (OFFSET). Past the middle it counts from
+    #   the oldest end instead, so a jump never steps over more than half the list.
+    page_where, page_params, order = where, list(params), "DESC"
+    page_limit, page_offset = limit + 1, offset  # one extra row → has_more without a count
+    mode = "offset"
+    if after_created_at is not None and after_id is not None:
+        mode = "after"
+        page_where = f"WHERE {' AND '.join([*conditions, '(s.created_at, s.id) < (?, ?)'])}"
+        page_params += [after_created_at, after_id]
+        page_offset = 0
+    elif before_created_at is not None and before_id is not None:
+        mode, order = "before", "ASC"
+        page_where = f"WHERE {' AND '.join([*conditions, '(s.created_at, s.id) > (?, ?)'])}"
+        page_params += [before_created_at, before_id]
+        page_limit, page_offset = limit, 0
+    elif known_total:
+        end = min(known_total, offset + limit)
+        if end > offset and known_total - end < offset:
+            mode, order = "from_end", "ASC"
+            page_limit, page_offset = end - offset, known_total - end
+
+    page_query = (
         f"""{_STUDENT_CARD_SELECT}
-            {where}
-            ORDER BY s.created_at DESC, s.id DESC
+            {page_where}
+            ORDER BY s.created_at {order}, s.id {order}
             LIMIT ? OFFSET ?""",
-        (*params, limit, offset),
-    ), (f"SELECT COUNT(*) AS count FROM students s {where}", tuple(params))])
-    total_row = count_rows[0] if count_rows else None
-    total = int(total_row["count"]) if total_row and total_row["count"] is not None else 0
+        (*page_params, page_limit, page_offset),
+    )
+    count_query = (f"SELECT COUNT(*) AS count FROM students s {where}", tuple(params))
+
+    def _total(count_rows) -> int:
+        row = count_rows[0] if count_rows else None
+        return int(row["count"]) if row and row["count"] is not None else 0
+
+    counted = known_total is None
+    if counted:
+        students, count_rows = await db.fetch_batch([page_query, count_query])
+        total = _total(count_rows)
+    else:
+        students = await db.fetch_all(*page_query)
+        total = known_total
+        if mode == "from_end" and len(students) < page_limit:
+            # The total the panel sent is too high (students deleted since): recount and read
+            # this page newest first instead. Rare, and still one round trip.
+            mode, counted = "offset", True
+            students, count_rows = await db.fetch_batch([(
+                f"""{_STUDENT_CARD_SELECT}
+                    {where}
+                    ORDER BY s.created_at DESC, s.id DESC
+                    LIMIT ? OFFSET ?""",
+                (*params, limit + 1, offset),
+            ), count_query])
+            total = _total(count_rows)
+
+    if mode in ("before", "from_end"):
+        students.reverse()
+        has_more = mode == "before" or page_offset > 0  # Prev: the page we came from is next
+    else:
+        has_more = len(students) > limit
+        students = students[:limit]
+        if not counted:  # the panel's total can be behind (new applications); never contradict the page
+            total = max(total, offset + len(students) + (1 if has_more else 0))
     await _tag_multiple_tries(students, "id")
 
     return {
         "students": students,
         "count": len(students),
+        "has_more": has_more,
         "total": total,
         "limit": limit,
         "offset": offset,
