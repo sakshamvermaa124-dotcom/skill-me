@@ -628,22 +628,43 @@ async def bulk_update_student_status(
     matching `filter`. Students not in a valid starting state for the action are skipped.
     At most BULK_STUDENTS_MAX are handled per call; `remaining` says how many still match.
     """
+    new_status = _validate_bulk_student_request(req)
+    if req.student_ids and len(set(req.student_ids)) > BULK_STUDENTS_MAX:
+        raise HTTPException(status_code=400, detail=f"At most {BULK_STUDENTS_MAX} students per request.")
+    return await _bulk_status_round(new_status, req.student_ids, req.filter, background_tasks)
+
+
+def _validate_bulk_student_request(req: BulkStudentStatusRequest) -> str:
     new_status = (req.status or "").strip().lower()
-    sources = BULK_STUDENT_SOURCES.get(new_status)
-    if not sources:
+    if new_status not in BULK_STUDENT_SOURCES:
         raise HTTPException(
             status_code=400,
             detail=f"Bulk action must be one of: {', '.join(BULK_STUDENT_SOURCES)}",
         )
     if bool(req.student_ids) == bool(req.filter):
         raise HTTPException(status_code=400, detail="Send either student_ids or filter (exactly one).")
+    return new_status
 
+
+def _bulk_filter_where(f: StudentFilter, sources: tuple) -> tuple[str, list]:
+    """WHERE clause for 'every eligible student matching this view'."""
+    conditions, params = _student_conditions(
+        (f.status or "").strip().lower() or None, f.q, f.country, f.paid
+    )
+    conditions.append(f"s.status IN ({','.join('?' * len(sources))})")
+    params.extend(sources)
+    return " AND ".join(conditions), params
+
+
+async def _bulk_status_round(new_status: str, student_ids: list[int] | None, f: StudentFilter | None,
+                             background_tasks: BackgroundTasks | None) -> dict:
+    """One round of a bulk student action: at most BULK_STUDENTS_MAX students. Each one's email
+    is stored in the outbox as soon as that student is updated (see _apply_student_status)."""
+    sources = BULK_STUDENT_SOURCES[new_status]
     cols = "s.id, s.first_name, s.last_name, s.email, s.domain, s.status"
     skipped: list[dict] = []
-    if req.student_ids:
-        ids = list(dict.fromkeys(req.student_ids))  # de-dupe, keep order
-        if len(ids) > BULK_STUDENTS_MAX:
-            raise HTTPException(status_code=400, detail=f"At most {BULK_STUDENTS_MAX} students per request.")
+    if student_ids:
+        ids = list(dict.fromkeys(student_ids))  # de-dupe, keep order
         marks = ",".join("?" * len(ids))
         rows = await db.fetch_all(f"SELECT {cols} FROM students s WHERE s.id IN ({marks})", tuple(ids))
         by_id = {r["id"]: r for r in rows}
@@ -658,13 +679,7 @@ async def bulk_update_student_status(
                 targets.append(row)
         remaining = 0
     else:
-        f = req.filter
-        conditions, params = _student_conditions(
-            (f.status or "").strip().lower() or None, f.q, f.country, f.paid
-        )
-        conditions.append(f"s.status IN ({','.join('?' * len(sources))})")
-        params.extend(sources)
-        where = " AND ".join(conditions)
+        where, params = _bulk_filter_where(f, sources)
         # Oldest applicants first, so a capped run is first-come-first-served.
         targets, count_rows = await db.fetch_batch([
             (f"SELECT {cols} FROM students s WHERE {where} ORDER BY s.created_at ASC, s.id ASC LIMIT ?",
@@ -1041,78 +1056,136 @@ async def bulk_reject_submissions(
     return {"status": "done", "results": results}
 
 
-# ── Bulk review as a server-side job ─────────────────────────────────────────
-# The panel starts the job and polls its progress. The job runs on the server, on its own, so
-# closing the admin tab or losing the connection doesn't stop it: every selected submission is
-# still reviewed and its email stored in the outbox (which is sent every minute and survives a
-# restart). Progress lives in memory (one uvicorn worker); a restart mid-job loses only the
-# progress view and the submissions not reached yet, which simply stay pending in the queue.
+# ── Bulk actions as server-side jobs ─────────────────────────────────────────
+# Used for bulk approve/reject of submissions and bulk shortlist/enroll/drop of students.
+# The panel starts a job and polls its progress. The job runs on the server, on its own, so
+# closing the admin tab or losing the connection doesn't stop it: every selected item is still
+# processed and its email stored in the outbox (sent every minute, survives a restart).
+# Progress lives in memory (one uvicorn worker); a restart mid-job loses only the progress view
+# and the items not reached yet, which simply stay as they were (pending / applied ...).
 
 class BulkReviewJobRequest(BulkSubmissionRequest):
     action: Literal["approve", "reject"]
 
 
-_review_jobs: dict[str, dict] = {}
-_review_tasks: set[asyncio.Task] = set()  # strong refs, so a running job is never garbage-collected
-_REVIEW_JOB_KEEP_SECONDS = 6 * 3600
+_bulk_jobs: dict[str, dict] = {}
+_bulk_tasks: set[asyncio.Task] = set()  # strong refs, so a running job is never garbage-collected
+_BULK_JOB_KEEP_SECONDS = 6 * 3600
 
 
-def _review_job_view(job: dict) -> dict:
+def _bulk_job_view(job: dict) -> dict:
     return {k: v for k, v in job.items() if not k.startswith("_")}
 
 
-async def _run_review_job(job: dict, ids: list[int], admin_note: str | None) -> None:
-    try:
+def _start_bulk_job(kind: str, action: str, total: int, run) -> dict:
+    """Register a job and run `run(job)` as a task detached from the request."""
+    import contextvars
+    import uuid
+    now = time.time()
+    for jid in [j for j, job in _bulk_jobs.items()
+                if job["status"] == "done" and now - job["finished_at"] > _BULK_JOB_KEEP_SECONDS]:
+        _bulk_jobs.pop(jid, None)
+    job = {"id": uuid.uuid4().hex[:12], "kind": kind, "action": action, "status": "running",
+           "total": total, "done": 0, "changed": 0, "already": 0, "errors": [],
+           "started_at": now, "finished_at": None}
+    _bulk_jobs[job["id"]] = job
+
+    async def wrapper():
+        try:
+            await run(job)
+        except Exception as e:  # never leave a job "running" forever
+            logger.error(f"Bulk {kind} {action} job {job['id']} stopped: {e}", exc_info=True)
+            job["errors"].append({"id": None, "error": "The job stopped early, see server logs. "
+                                                      "Anything not reached is unchanged."})
+        finally:
+            job["status"] = "done"
+            job["finished_at"] = time.time()
+            job["total"] = max(job["total"], job["done"])
+            from middleware import admin_cache
+            admin_cache.clear()  # these writes happened after the POST that would normally clear it
+            logger.info(f"Bulk {kind} {action} job {job['id']}: {job['changed']} changed, "
+                        f"{job['already']} already, {len(job['errors'])} errors of {job['total']}")
+            await drain_outbox()  # send now; the every-minute drain covers anything left
+
+    # A fresh context: the job outlives this request, so it must not write into its DB-usage counter.
+    task = asyncio.create_task(wrapper(), context=contextvars.Context())
+    _bulk_tasks.add(task)
+    task.add_done_callback(_bulk_tasks.discard)
+    return _bulk_job_view(job)
+
+
+@router.post("/submissions/bulk-jobs", summary="Start a bulk approve/reject that runs on the server")
+async def start_bulk_review_job(req: BulkReviewJobRequest, _: str = Depends(require_admin)):
+    """Returns at once with a job id; poll GET /bulk-jobs/{id} for progress."""
+    ids = list(dict.fromkeys(req.submission_ids))  # drop duplicates, keep order
+
+    async def run(job):
         for sid in ids:
             try:
-                r = await _review_one(job["action"], sid, admin_note)
+                r = await _review_one(req.action, sid, req.admin_note)
             except Exception as e:  # one bad row must not stop the rest
-                logger.error(f"Bulk {job['action']} failed on submission {sid}: {e}", exc_info=True)
+                logger.error(f"Bulk {req.action} failed on submission {sid}: {e}", exc_info=True)
                 r = {"submission_id": sid, "status": "error", "error": "Unexpected error, see server logs"}
             if r.get("status") == "error":
-                job["errors"].append({"submission_id": sid, "error": r.get("error")})
+                job["errors"].append({"id": sid, "error": r.get("error")})
             elif r.get("already"):
                 job["already"] += 1
             else:
                 job["changed"] += 1
             job["done"] += 1
-    finally:
-        job["status"] = "done"
-        job["finished_at"] = time.time()
-        from middleware import admin_cache
-        admin_cache.clear()  # this write happened after the POST that would normally clear it
-        logger.info(f"Bulk {job['action']} job {job['id']}: {job['changed']} changed, "
-                    f"{job['already']} already, {len(job['errors'])} errors of {job['total']}")
-        await drain_outbox()  # send now; the every-minute drain covers anything left
+
+    return _start_bulk_job("submissions", req.action, len(ids), run)
 
 
-@router.post("/submissions/bulk-jobs", summary="Start a bulk approve/reject that runs on the server")
-async def start_bulk_review_job(req: BulkReviewJobRequest, _: str = Depends(require_admin)):
-    """Returns at once with a job id; poll GET /submissions/bulk-jobs/{id} for progress."""
-    import contextvars
-    import uuid
-    now = time.time()
-    for jid in [j for j, job in _review_jobs.items()
-                if job["status"] == "done" and now - job["finished_at"] > _REVIEW_JOB_KEEP_SECONDS]:
-        _review_jobs.pop(jid, None)
-    ids = list(dict.fromkeys(req.submission_ids))  # drop duplicates, keep order
-    job = {"id": uuid.uuid4().hex[:12], "action": req.action, "status": "running", "total": len(ids),
-           "done": 0, "changed": 0, "already": 0, "errors": [], "started_at": now, "finished_at": None}
-    _review_jobs[job["id"]] = job
-    # A fresh context: the job outlives this request, so it must not write into its DB-usage counter.
-    task = asyncio.create_task(_run_review_job(job, ids, req.admin_note), context=contextvars.Context())
-    _review_tasks.add(task)
-    task.add_done_callback(_review_tasks.discard)
-    return _review_job_view(job)
+@router.post("/students/bulk-jobs", summary="Start a bulk shortlist/enroll/drop that runs on the server")
+async def start_bulk_student_job(req: BulkStudentStatusRequest, _: str = Depends(require_admin)):
+    """Same body as /students/bulk-status, but with no size limit: the server works through the
+    students BULK_STUDENTS_MAX at a time. Returns at once; poll GET /bulk-jobs/{id}."""
+    new_status = _validate_bulk_student_request(req)
+    ids = list(dict.fromkeys(req.student_ids)) if req.student_ids else None
+    if ids is not None:
+        total = len(ids)
+    else:
+        where, params = _bulk_filter_where(req.filter, BULK_STUDENT_SOURCES[new_status])
+        row = await db.fetch_one(f"SELECT COUNT(*) AS n FROM students s WHERE {where}", tuple(params))
+        total = int((row or {}).get("n") or 0)
+
+    async def run(job):
+        failed: dict[int, str] = {}  # student_id -> error; a later round can still succeed
+
+        def absorb(r: dict) -> None:
+            job["changed"] += r["updated"]
+            job["already"] += len(r["skipped"])
+            for sid in r["updated_ids"]:
+                failed.pop(sid, None)
+            for f in r["failed"]:
+                failed[f["student_id"]] = f["error"]
+            job["errors"] = [{"id": sid, "error": err} for sid, err in failed.items()]
+            job["done"] = job["changed"] + job["already"] + len(failed)
+
+        if ids is not None:
+            for i in range(0, len(ids), BULK_STUDENTS_MAX):
+                absorb(await _bulk_status_round(new_status, ids[i:i + BULK_STUDENTS_MAX], None, None))
+        else:
+            # Each round picks the oldest eligible students still matching. Stop when none are
+            # left, or when a round changes nobody (only students that keep failing are left).
+            for _ in range(10_000):
+                r = await _bulk_status_round(new_status, None, req.filter, None)
+                absorb(r)
+                if not r["remaining"] or not r["updated"]:
+                    break
+
+    return _start_bulk_job("students", new_status, total, run)
 
 
-@router.get("/submissions/bulk-jobs/{job_id}", summary="Progress of a bulk approve/reject job")
-async def get_bulk_review_job(job_id: str, _: str = Depends(require_admin)):
+@router.get("/bulk-jobs/{job_id}", summary="Progress of a bulk job (submissions or students)")
+@router.get("/submissions/bulk-jobs/{job_id}", include_in_schema=False)  # older panel builds
+async def get_bulk_job(job_id: str, _: str = Depends(require_admin)):
     """In memory only, so polling it reads no database rows."""
-    job = _review_jobs.get(job_id)
+    job = _bulk_jobs.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="This job is no longer known to the server (it may have restarted).")
-    return _review_job_view(job)
+    return _bulk_job_view(job)
 
 
 # ──────────────────────────────────────────────

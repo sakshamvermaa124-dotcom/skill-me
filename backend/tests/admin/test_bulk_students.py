@@ -142,3 +142,61 @@ class TestStudentStatusCounts:
     async def test_requires_admin(self, client):
         r = await client.get(self.COUNTS)
         assert r.status_code in (401, 403)
+
+
+async def _wait_for_job(client, admin_headers, job_id):
+    import asyncio
+    for _ in range(500):
+        r = await client.get(f"/api/admin/bulk-jobs/{job_id}", headers=admin_headers)
+        assert r.status_code == 200
+        if r.json()["status"] == "done":
+            return r.json()
+        await asyncio.sleep(0.01)
+    raise AssertionError("bulk job never finished")
+
+
+JOB_URL = "/api/admin/students/bulk-jobs"
+
+
+@pytest.mark.admin
+class TestBulkStudentJob:
+    """The panel's bulk shortlist/enroll/drop: a server-side job, so closing the tab can't stop it."""
+
+    async def test_shortlist_job_by_ids_goes_past_one_round(self, client, admin_headers):
+        n = admin_routes.BULK_STUDENTS_MAX + 5  # needs two rounds on the server
+        ids = [await seed_student(test_db, email=f"job{i}@example.com") for i in range(n)]
+        r = await client.post(JOB_URL, json={"status": "shortlisted", "student_ids": ids + [ids[0]]},
+                              headers=admin_headers)
+        assert r.status_code == 200
+        assert r.json()["total"] == n  # the duplicate is dropped
+        job = await _wait_for_job(client, admin_headers, r.json()["id"])
+        assert (job["done"], job["changed"], job["already"], job["errors"]) == (n, n, 0, [])
+        assert {await _status(sid) for sid in ids} == {"shortlisted"}
+        assert admin_routes.email_service.send_shortlist_notification.call_count == n
+
+    async def test_enroll_job_by_filter_counts_and_enrolls_everyone_eligible(self, client, admin_headers):
+        applied = [await seed_student(test_db, email=f"fa{i}@example.com", status="applied") for i in range(3)]
+        short = await seed_student(test_db, email="fs@example.com", status="shortlisted")
+        r = await client.post(JOB_URL, json={"status": "enrolled", "filter": {"paid": False}}, headers=admin_headers)
+        assert r.json()["total"] == 4
+        job = await _wait_for_job(client, admin_headers, r.json()["id"])
+        assert (job["done"], job["changed"], job["errors"]) == (4, 4, [])
+        for sid in applied + [short]:
+            assert await _status(sid) == "enrolled"
+        assert admin_routes.email_service.send_offer_letter.call_count == 4
+
+    async def test_job_counts_students_no_longer_eligible(self, client, admin_headers):
+        a = await seed_student(test_db, email="ja@example.com", status="applied")
+        b = await seed_student(test_db, email="jb@example.com", status="enrolled")
+        r = await client.post(JOB_URL, json={"status": "shortlisted", "student_ids": [a, b]}, headers=admin_headers)
+        job = await _wait_for_job(client, admin_headers, r.json()["id"])
+        assert (job["done"], job["changed"], job["already"]) == (2, 1, 1)
+        assert admin_routes.email_service.send_shortlist_notification.call_count == 1
+
+    async def test_job_validates_like_bulk_status(self, client, admin_headers):
+        r = await client.post(JOB_URL, json={"status": "completed", "student_ids": [1]}, headers=admin_headers)
+        assert r.status_code == 400
+        r = await client.post(JOB_URL, json={"status": "enrolled"}, headers=admin_headers)
+        assert r.status_code == 400
+        r = await client.post(JOB_URL, json={"status": "enrolled", "student_ids": [1]})
+        assert r.status_code in (401, 403)

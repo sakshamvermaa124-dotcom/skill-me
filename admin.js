@@ -1045,7 +1045,7 @@ function updateStudentsBulkBar() {
   const summary = studentSelectionSummary();
   const countEl = document.getElementById('students-selected-count');
   const breakdownEl = document.getElementById('students-selected-breakdown');
-  if (countEl && !_bulkStudentsRunning) {
+  if (countEl) {
     countEl.textContent = !summary
       ? 'Counting matching students…'
       : studentsAllMatching
@@ -1076,8 +1076,7 @@ function updateStudentsBulkBar() {
     if (!btn) continue;
     const n = summary ? summary.eligible[action] || 0 : 0;
     btn.style.display = n ? '' : 'none';
-    btn.disabled = _bulkStudentsRunning;
-    if (!n) continue;
+        if (!n) continue;
     shown++;
     const L = BULK_STUDENT_LABELS[action];
     const verb = action === 'enrolled' && sourcesOnly(summary, ['dropped']) ? 'Re-enroll' : L.verb;
@@ -1107,91 +1106,70 @@ async function emailCreditsLeft() {
   }
 }
 
-let _bulkStudentsRunning = false;
 async function bulkStudentAction(target) {
+  if (bulkJobRunning()) { openModal('bulk-review-modal'); return; }
   const L = BULK_STUDENT_LABELS[target];
   const summary = studentSelectionSummary();
-  if (!L || !summary || _bulkStudentsRunning) return;
+  if (!L || !summary) return;
   const sources = BULK_STUDENT_SOURCES[target];
   const count = summary.eligible[target] || 0;
   if (!count) return;
   const skip = summary.total - count;
-  const who = `${count.toLocaleString()} student${count !== 1 ? 's' : ''}`;
+  const who = brPlural(count, 'student');
+  const verb = target === 'enrolled' && sourcesOnly(summary, ['dropped']) ? 'Re-enroll' : L.verb;
 
-  let msg = `${L.verb} ${who}?`;
+  // Freeze what is being acted on now; the selection is cleared once the job starts.
+  const allMatching = studentsAllMatching;
+  const filter = {
+    status: studentsState.status || null,
+    q: studentsState.q || null,
+    country: studentsState.country || null,
+    paid: false, // the Students page never shows alumni
+  };
+  // Send only the students this action applies to — no wasted rows, no "skipped" noise.
+  const ids = allMatching ? null
+    : [...selectedStudents].filter(([, st]) => sources.includes(st)).map(([id]) => id);
+
+  const lines = [];
   const from = sources.filter(st => summary.byStatus[st])
     .map(st => `${summary.byStatus[st].toLocaleString()} ${STUDENT_STATUS_LABEL[st] || st}`).join(', ');
-  if (from) msg += `\n(${from})`;
-  if (skip) msg += `\n\n${skip.toLocaleString()} other selected student${skip !== 1 ? 's are' : ' is'} not eligible and will be left as ${skip !== 1 ? 'they are' : 'is'}.`;
+  if (from) lines.push(`From: ${from}.`);
+  if (skip) lines.push(`${skip.toLocaleString()} other selected student${skip !== 1 ? 's are' : ' is'} not eligible and will be left as ${skip !== 1 ? 'they are' : 'is'}.`);
+  let warn = null;
   if (L.email) {
+    let line = `Each one gets ${L.email} (${brPlural(count, 'email')}). Emails can't be unsent.`;
     const credits = await emailCreditsLeft();
-    msg += `\n\nEach one gets ${L.email} (${count.toLocaleString()} email${count !== 1 ? 's' : ''}).`;
     if (credits !== null) {
-      msg += ` Brevo credits left today: ${credits.toLocaleString()}.`;
+      line += ` Brevo credits left today: ${credits.toLocaleString()}.`;
       if (count > credits) {
-        msg += `\n\n⚠️ That is more than today's credits. The status changes will still go through, but emails past the limit fail. Resend them from the email logs after the quota resets (05:30 IST).`;
+        warn = `⚠️ That is more than today's credits. The status changes will still go through, and the emails past the limit wait in the outbox and go out by themselves after the quota resets (about 05:40 IST).`;
       }
     }
+    lines.push(line);
   } else {
-    msg += `\n\nTheir progress, payments and certificates are kept — you can re-enroll them later.`;
+    lines.push('Their progress, payments and certificates are kept. You can re-enroll them later.');
   }
-  if (!confirm(msg)) return;
 
-  _bulkStudentsRunning = true;
-  updateStudentsBulkBar(); // disables the action buttons
-  const countEl = document.getElementById('students-selected-count');
-  const progress = (n) => { if (countEl) countEl.textContent = `${L.ing}… ${n.toLocaleString()} of ${count.toLocaleString()}`; };
-  progress(0);
-
-  let updated = 0;
-  let skipped = 0;
-  const failed = new Map(); // student_id → error (de-duped across rounds)
-  const absorb = (r) => {
-    updated += r.updated || 0;
-    skipped += (r.skipped || []).length;
-    (r.failed || []).forEach(f => failed.set(f.student_id, f.error));
-    progress(updated);
-  };
-  const CHUNK = 100; // = BULK_STUDENTS_MAX on the server
-  try {
-    if (studentsAllMatching) {
-      const filter = {
-        status: studentsState.status || null,
-        q: studentsState.q || null,
-        country: studentsState.country || null,
-        paid: false, // the Students page never shows alumni
-      };
-      // The server only picks eligible students, handles CHUNK per call and reports how many
-      // still match; stop when done or when a round makes no progress (only failing ones left).
-      for (let round = 0; round < 200; round++) {
-        const r = await api('/api/admin/students/bulk-status', {
-          method: 'POST', body: JSON.stringify({ status: target, filter }),
-        });
-        absorb(r);
-        if (!r.remaining || !r.updated) break;
-      }
-    } else {
-      // Send only the students this action applies to — no wasted rows, no "skipped" noise.
-      const ids = [...selectedStudents].filter(([, st]) => sources.includes(st)).map(([id]) => id);
-      for (let i = 0; i < ids.length; i += CHUNK) {
-        const r = await api('/api/admin/students/bulk-status', {
-          method: 'POST', body: JSON.stringify({ status: target, student_ids: ids.slice(i, i + CHUNK) }),
-        });
-        absorb(r);
-      }
-    }
-    const parts = [`${L.done} ${updated.toLocaleString()} student${updated !== 1 ? 's' : ''}`];
-    if (skipped) parts.push(`${skipped.toLocaleString()} skipped (status changed meanwhile)`);
-    if (failed.size) parts.push(`${failed.size} failed`);
-    toast(parts.join(' · '), failed.size ? 'error' : 'success');
-    if (failed.size) console.warn('Bulk student action failures:', Object.fromEntries(failed));
-  } catch (e) {
-    toast(`${L.verb} stopped after ${updated.toLocaleString()} student${updated !== 1 ? 's' : ''}: ${e.message}`, 'error');
-  } finally {
-    _bulkStudentsRunning = false;
-    clearStudentSelection();
-    refreshStudentViews();
-  }
+  openBulkJob({
+    title: `${verb} ${who}?`,
+    lines,
+    warn,
+    note: null,
+    confirmLabel: `${verb} ${count.toLocaleString()}`,
+    tone: target === 'dropped' ? 'danger' : target === 'enrolled' ? 'ok' : 'accent',
+    runningTitle: `${L.ing} ${who}`,
+    start: () => api('/api/admin/students/bulk-jobs', {
+      method: 'POST',
+      body: JSON.stringify(allMatching ? { status: target, filter } : { status: target, student_ids: ids }),
+    }),
+    onStarted: clearStudentSelection,
+    onFinished: refreshStudentViews, // also refreshes the nav counts
+    unit: 'student',
+    past: L.done.toLowerCase(),
+    emailNote: L.email ? OUTBOX_NOTE : null,
+    alreadyText: (n) => `${brPlural(n, 'student')} skipped: their status changed meanwhile, so ${n !== 1 ? 'they were' : 'it was'} left as ${n !== 1 ? 'they were' : 'it was'}.`,
+    errorLabel: 'Student',
+  });
 }
 
 // ─── ALUMNI ───
@@ -1666,20 +1644,18 @@ async function rejectSubmission(id) {
   }
 }
 
-// ─── BULK REVIEW ───
-// The server runs the batch as a job (POST /submissions/bulk-jobs); this modal only watches it.
-// Closing the modal, the tab or the browser doesn't stop the job: every submission is still
-// reviewed and its email stored in the server's outbox, which sends it within a minute.
-const BR_WORDS = {
-  approve: { verb: 'Approve', ing: 'Approving', past: 'approved', email: 'a "task approved" email' },
-  reject: { verb: 'Reject', ing: 'Rejecting', past: 'rejected', email: 'an email asking them to fix it and resubmit, with your note' },
-};
-let _bulkReview = null; // { action, ids, status: confirm|starting|running|done, jobId, timer, misses, last }
+// ─── BULK JOB MODAL ───
+// Bulk approve/reject (Submissions) and bulk shortlist/enroll/drop (Students) run as a job on the
+// server; this modal confirms, then only watches it. Closing the modal, the tab or the browser
+// doesn't stop the job: every item is still processed and its email stored in the server's
+// outbox, which sends it within about a minute. One job at a time.
+let _bulkJob = null; // { cfg, status: confirm|starting|running|done, jobId, timer, misses, last }
 
-function bulkApproveSubmissions() { openBulkReview('approve'); }
-function bulkRejectSubmissions() { openBulkReview('reject'); }
+function bulkJobRunning() {
+  return !!_bulkJob && (_bulkJob.status === 'starting' || _bulkJob.status === 'running');
+}
 
-function brPlural(n, word) { return `${n.toLocaleString()} ${word}${n !== 1 ? 's' : ''}`; }
+function brPlural(n, word) { return `${Number(n || 0).toLocaleString()} ${word}${n !== 1 ? 's' : ''}`; }
 
 function setBrFoot(buttons) {
   const foot = document.getElementById('br-foot');
@@ -1694,142 +1670,189 @@ function setBrFoot(buttons) {
   });
 }
 
-function openBulkReview(action) {
-  // One batch at a time: while one is running, the buttons just show it again.
-  if (_bulkReview && (_bulkReview.status === 'starting' || _bulkReview.status === 'running')) {
+function brConfirmButtons(cfg) {
+  setBrFoot([
+    { label: 'Cancel', onClick: closeBulkReviewModal },
+    { label: cfg.confirmLabel, cls: `btn-tone-${cfg.tone}`, onClick: startBulkJob },
+  ]);
+}
+
+// cfg: {
+//   title, lines: [text], warn: text|null, note: {label, value}|null,
+//   confirmLabel, tone: 'ok'|'danger'|'accent', runningTitle,
+//   start(note) -> Promise<job>, onStarted(), onFinished(),
+//   unit: 'submission'|'student', past: 'approved'|..., emailNote: text|null,
+//   alreadyText(n) -> text, errorLabel: 'Submission'|'Student'
+// }
+function openBulkJob(cfg) {
+  if (bulkJobRunning()) { // show the one already running instead of starting a second
     openModal('bulk-review-modal');
     return;
   }
-  const ids = Array.from(selectedSubmissionIds);
-  if (!ids.length) return;
-  const W = BR_WORDS[action];
-  _bulkReview = { action, ids, status: 'confirm', jobId: null, timer: null, misses: 0, last: null };
-
-  document.getElementById('br-title').textContent = `${W.verb} ${brPlural(ids.length, 'submission')}?`;
-  document.getElementById('br-confirm-text').textContent =
-    `Each student gets ${W.email}. Emails can't be unsent.`;
-  const noteWrap = document.getElementById('br-note-wrap');
-  noteWrap.style.display = action === 'reject' ? '' : 'none';
-  if (action === 'reject') document.getElementById('br-note').value = DEFAULT_REJECT_NOTE;
+  _bulkJob = { cfg, status: 'confirm', jobId: null, timer: null, misses: 0, last: null };
+  document.getElementById('br-title').textContent = cfg.title;
+  const text = document.getElementById('br-confirm-text');
+  text.innerHTML = '';
+  cfg.lines.filter(Boolean).forEach(line => {
+    const p = document.createElement('p');
+    p.textContent = line;
+    text.appendChild(p);
+  });
+  const warn = document.getElementById('br-warn');
+  warn.style.display = cfg.warn ? '' : 'none';
+  warn.textContent = cfg.warn || '';
+  document.getElementById('br-note-wrap').style.display = cfg.note ? '' : 'none';
+  if (cfg.note) {
+    document.getElementById('br-note-label').textContent = cfg.note.label;
+    document.getElementById('br-note').value = cfg.note.value;
+  }
   document.getElementById('br-confirm').style.display = '';
   document.getElementById('br-progress').style.display = 'none';
-  setBrFoot([
-    { label: 'Cancel', onClick: closeBulkReviewModal },
-    { label: `${W.verb} ${ids.length.toLocaleString()}`, cls: action === 'approve' ? 'btn-tone-ok' : 'btn-tone-danger', onClick: startBulkReview },
-  ]);
+  brConfirmButtons(cfg);
   openModal('bulk-review-modal');
-  if (action === 'reject') setTimeout(() => document.getElementById('br-note')?.focus(), 50);
+  if (cfg.note) setTimeout(() => document.getElementById('br-note')?.focus(), 50);
 }
 
 function closeBulkReviewModal() {
   closeModal('bulk-review-modal');
-  if (_bulkReview?.status === 'running') {
+  if (_bulkJob?.status === 'running') {
     toast('Still running on the server. You can close this tab too; every email will still go out.');
   }
 }
 
-async function startBulkReview() {
-  const br = _bulkReview;
-  if (!br || br.status !== 'confirm') return;
-  const W = BR_WORDS[br.action];
-  const note = br.action === 'reject'
-    ? (document.getElementById('br-note').value.trim() || DEFAULT_REJECT_NOTE)
-    : null;
-  br.status = 'starting';
+async function startBulkJob() {
+  const bj = _bulkJob;
+  if (!bj || bj.status !== 'confirm') return;
+  const { cfg } = bj;
+  const note = cfg.note ? (document.getElementById('br-note').value.trim() || cfg.note.value) : null;
+  bj.status = 'starting';
   setBrFoot([{ label: 'Starting…', disabled: true }]);
   try {
-    const job = await api('/api/admin/submissions/bulk-jobs', {
-      method: 'POST',
-      body: JSON.stringify({ action: br.action, submission_ids: br.ids, admin_note: note }),
-    });
-    br.jobId = job.id;
-    br.status = 'running';
-    clearSubmissionSelection();
-    document.getElementById('br-title').textContent = `${W.ing} ${brPlural(job.total, 'submission')}`;
+    const job = await cfg.start(note);
+    bj.jobId = job.id;
+    bj.status = 'running';
+    cfg.onStarted?.();
+    document.getElementById('br-title').textContent = cfg.runningTitle;
     document.getElementById('br-confirm').style.display = 'none';
     document.getElementById('br-progress').style.display = '';
     document.getElementById('br-safe').style.display = '';
     document.getElementById('br-result').style.display = 'none';
-    document.getElementById('br-bar').classList.toggle('is-reject', br.action === 'reject');
+    document.getElementById('br-bar').classList.toggle('is-reject', cfg.tone === 'danger');
     setBrFoot([{ label: 'Close (keeps running)', onClick: closeBulkReviewModal }]);
-    renderBulkReviewProgress(job);
-    pollBulkReview();
+    renderBulkJobProgress(job);
+    pollBulkJob();
   } catch (e) {
-    br.status = 'confirm';
+    bj.status = 'confirm';
     toast(e.message, 'error');
-    setBrFoot([
-      { label: 'Cancel', onClick: closeBulkReviewModal },
-      { label: `${W.verb} ${br.ids.length.toLocaleString()}`, cls: br.action === 'approve' ? 'btn-tone-ok' : 'btn-tone-danger', onClick: startBulkReview },
-    ]);
+    brConfirmButtons(cfg);
   }
 }
 
-function renderBulkReviewProgress(job) {
-  const pct = job.total ? Math.floor((job.done / job.total) * 100) : 100;
+function renderBulkJobProgress(job) {
+  const total = Math.max(job.total || 0, job.done || 0);
+  const pct = total ? Math.min(100, Math.floor((job.done / total) * 100)) : (job.status === 'done' ? 100 : 0);
   document.getElementById('br-pct').textContent = `${pct}%`;
-  document.getElementById('br-count').textContent = `${job.done.toLocaleString()} of ${job.total.toLocaleString()} done`;
+  document.getElementById('br-count').textContent = `${job.done.toLocaleString()} of ${total.toLocaleString()} done`;
   document.getElementById('br-fill').style.width = `${pct}%`;
   document.getElementById('br-bar').setAttribute('aria-valuenow', String(pct));
 }
 
-async function pollBulkReview() {
-  const br = _bulkReview;
-  if (!br?.jobId || br.status !== 'running') return;
+async function pollBulkJob() {
+  const bj = _bulkJob;
+  if (!bj?.jobId || bj.status !== 'running') return;
   let job;
   try {
-    job = await api(`/api/admin/submissions/bulk-jobs/${encodeURIComponent(br.jobId)}`);
-    br.misses = 0;
+    job = await api(`/api/admin/bulk-jobs/${encodeURIComponent(bj.jobId)}`);
+    bj.misses = 0;
   } catch (e) {
     // A network blip: keep trying. The server forgot the job (it restarted): say so.
-    br.misses += 1;
-    if (/no longer known/i.test(e.message) || br.misses >= 20) return finishBulkReview(null);
-    br.timer = setTimeout(pollBulkReview, 1500);
+    bj.misses += 1;
+    if (/no longer known/i.test(e.message) || bj.misses >= 20) return finishBulkJob(null);
+    bj.timer = setTimeout(pollBulkJob, 1500);
     return;
   }
-  br.last = job;
-  renderBulkReviewProgress(job);
-  if (job.status === 'done') finishBulkReview(job);
-  else br.timer = setTimeout(pollBulkReview, 700);
+  bj.last = job;
+  renderBulkJobProgress(job);
+  if (job.status === 'done') finishBulkJob(job);
+  else bj.timer = setTimeout(pollBulkJob, 700);
 }
 
-function finishBulkReview(job) {
-  const br = _bulkReview;
-  if (!br) return;
-  br.status = 'done';
-  clearTimeout(br.timer);
-  const W = BR_WORDS[br.action];
+function finishBulkJob(job) {
+  const bj = _bulkJob;
+  if (!bj) return;
+  bj.status = 'done';
+  clearTimeout(bj.timer);
+  const { cfg } = bj;
   const modalOpen = document.getElementById('bulk-review-modal').classList.contains('open');
   const result = document.getElementById('br-result');
   document.getElementById('br-safe').style.display = 'none';
   result.style.display = '';
 
   if (!job) {
-    const done = br.last?.done || 0;
+    const done = bj.last?.done || 0;
     document.getElementById('br-title').textContent = 'Lost track of this batch';
     result.innerHTML = `<div class="br-err">The server restarted while this batch was running.</div>
       <div>${esc(done.toLocaleString())} were done before that, and their emails are saved and will still go out.
-      Any submission it didn't reach is still <b>pending</b> in the queue: select it and run it again.</div>`;
-    if (!modalOpen) toast('A bulk review was interrupted by a server restart. Check the pending queue.', 'error');
+      Anything it didn't reach is unchanged: select it and run it again.</div>`;
+    if (!modalOpen) toast('A bulk action was interrupted by a server restart. Anything not reached is unchanged.', 'error');
   } else {
     const errs = job.errors || [];
     document.getElementById('br-title').textContent = errs.length ? 'Finished, with some errors' : 'All done';
-    let html = `<div><b>${esc(brPlural(job.changed, 'submission'))} ${W.past}.</b> `
-      + (job.changed ? `Their emails are saved on the server and go out within about a minute (Email → Failed emails shows any that bounce).` : '') + `</div>`;
-    if (job.already) html += `<div>${esc(brPlural(job.already, 'submission'))} ${job.already !== 1 ? 'were' : 'was'} already ${W.past}: left as ${job.already !== 1 ? 'they were' : 'it was'}, no second email.</div>`;
+    let html = `<div><b>${esc(brPlural(job.changed, cfg.unit))} ${esc(cfg.past)}.</b> `
+      + (job.changed && cfg.emailNote ? esc(cfg.emailNote) : '') + `</div>`;
+    if (job.already) html += `<div>${esc(cfg.alreadyText(job.already))}</div>`;
     if (errs.length) {
-      html += `<div class="br-err">${esc(brPlural(errs.length, 'submission'))} could not be ${W.past}:</div><ul>`
-        + errs.slice(0, 20).map(x => `<li>#${esc(x.submission_id)}: ${esc(x.error || 'error')}</li>`).join('')
+      html += `<div class="br-err">${esc(brPlural(errs.length, cfg.unit))} could not be ${esc(cfg.past)}:</div><ul>`
+        + errs.slice(0, 20).map(x => `<li>${x.id != null ? `${esc(cfg.errorLabel)} #${esc(x.id)}: ` : ''}${esc(x.error || 'error')}</li>`).join('')
         + (errs.length > 20 ? `<li>…and ${esc(errs.length - 20)} more</li>` : '') + `</ul>`;
     }
     result.innerHTML = html;
     if (!modalOpen) {
-      toast(`Bulk review finished: ${brPlural(job.changed, 'submission')} ${W.past}`
+      toast(`Bulk action finished: ${brPlural(job.changed, cfg.unit)} ${cfg.past}`
         + (errs.length ? `, ${errs.length} failed` : ''), errs.length ? 'error' : 'success');
     }
   }
   setBrFoot([{ label: 'Done', cls: 'btn-primary', onClick: () => closeModal('bulk-review-modal') }]);
-  loadSubmissions();
-  refreshCounts();
+  cfg.onFinished?.();
+}
+
+const OUTBOX_NOTE = 'Their emails are saved on the server and go out within about a minute (Email → Failed emails shows any that bounce).';
+
+// ─── BULK REVIEW (Submissions) ───
+const BR_WORDS = {
+  approve: { verb: 'Approve', ing: 'Approving', past: 'approved', email: 'a "task approved" email' },
+  reject: { verb: 'Reject', ing: 'Rejecting', past: 'rejected', email: 'an email asking them to fix it and resubmit, with your note' },
+};
+
+function bulkApproveSubmissions() { openBulkReview('approve'); }
+function bulkRejectSubmissions() { openBulkReview('reject'); }
+
+function openBulkReview(action) {
+  const ids = Array.from(selectedSubmissionIds);
+  if (!ids.length && !bulkJobRunning()) return;
+  const W = BR_WORDS[action];
+  openBulkJob({
+    title: `${W.verb} ${brPlural(ids.length, 'submission')}?`,
+    lines: [`Each student gets ${W.email}. Emails can't be unsent.`],
+    warn: null,
+    note: action === 'reject'
+      ? { label: 'Note for the students (shown in their email and dashboard)', value: DEFAULT_REJECT_NOTE }
+      : null,
+    confirmLabel: `${W.verb} ${ids.length.toLocaleString()}`,
+    tone: action === 'approve' ? 'ok' : 'danger',
+    runningTitle: `${W.ing} ${brPlural(ids.length, 'submission')}`,
+    start: (note) => api('/api/admin/submissions/bulk-jobs', {
+      method: 'POST',
+      body: JSON.stringify({ action, submission_ids: ids, admin_note: note }),
+    }),
+    onStarted: clearSubmissionSelection,
+    onFinished: () => { loadSubmissions(); refreshCounts(); },
+    unit: 'submission',
+    past: W.past,
+    emailNote: OUTBOX_NOTE,
+    alreadyText: (n) => `${brPlural(n, 'submission')} ${n !== 1 ? 'were' : 'was'} already ${W.past}: left as ${n !== 1 ? 'they were' : 'it was'}, no second email.`,
+    errorLabel: 'Submission',
+  });
 }
 
 // ─── URGENT REQUESTS ───

@@ -308,10 +308,13 @@ input[type="checkbox"] { accent-color: var(--primary); }
 .progress-bar { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
 .progress-fill { height: 100%; border-radius: 3px; background: var(--ok); transition: width 0.6s var(--ease); }
 
-/* Bulk review modal (approve / reject selected submissions) */
+/* Bulk job modal (submissions approve/reject, students shortlist/enroll/drop) */
 #bulk-review-modal .modal { width: min(520px, 100%); }
 .br-lead { font-size: 0.9rem; color: var(--text-2); line-height: 1.6; margin: 0; }
-.br-lead + #br-note-wrap { margin-top: 16px; }
+.br-lead p { margin: 0; }
+.br-lead p + p { margin-top: 8px; }
+.br-warn { margin-top: 14px; padding: 10px 12px; border-radius: 8px; background: var(--warn-wash); border: 1px solid var(--warn-line); color: var(--warn); font-size: 0.82rem; line-height: 1.55; }
+#br-note-wrap { margin-top: 16px; }
 .br-label { display: block; font-size: 0.8rem; font-weight: 600; color: var(--text-2); margin-bottom: 6px; }
 .br-note { resize: vertical; min-height: 72px; font: inherit; }
 .br-pct-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }

@@ -421,7 +421,7 @@ class TestBulkReviewJob:
         assert started["total"] == 4  # the duplicate is dropped, the unknown id is kept
         job = await _wait_for_job(client, admin_headers, started["id"])
         assert (job["done"], job["changed"], job["already"]) == (4, 3, 0)
-        assert [e["submission_id"] for e in job["errors"]] == [999999]
+        assert [e["id"] for e in job["errors"]] == [999999]
 
         rows = await test_db.fetch_all(
             f"SELECT status FROM submissions WHERE id IN ({','.join('?' * len(ids))})", tuple(ids))
