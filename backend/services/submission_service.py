@@ -223,24 +223,6 @@ class SubmissionService:
             result["already"] = True
         return result
 
-    async def bulk_approve(self, submission_ids: list[int]) -> list[dict]:
-        results = []
-        for sid in submission_ids:
-            try:
-                results.append(await self.approve_submission(sid))
-            except ValueError as e:
-                results.append({"submission_id": sid, "status": "error", "error": str(e)})
-        return results
-
-    async def bulk_reject(self, submission_ids: list[int], admin_note: str | None = None) -> list[dict]:
-        results = []
-        for sid in submission_ids:
-            try:
-                results.append(await self.reject_submission(sid, admin_note))
-            except ValueError as e:
-                results.append({"submission_id": sid, "status": "error", "error": str(e)})
-        return results
-
     async def list_submissions(self, status: str | None = None,
                                student_ids: list[int] | None = None,
                                limit: int | None = None) -> list[dict]:

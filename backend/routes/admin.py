@@ -10,6 +10,7 @@ import logging
 import asyncio
 import time
 from datetime import date, datetime
+from typing import Literal
 from middleware.auth import require_admin
 from services.enrollment_service import enrollment_service
 from services.submission_service import submission_service, SCORE_PER_APPROVAL
@@ -1002,15 +1003,32 @@ async def reject_submission(
     return result
 
 
+async def _review_one(action: str, submission_id: int, admin_note: str | None,
+                      background_tasks: BackgroundTasks | None = None) -> dict:
+    """Approve or reject one submission and store its email in the outbox right away, so the
+    review and its email are saved together: an interruption later in a bulk run can't leave
+    an earlier student reviewed but never emailed."""
+    try:
+        if action == "approve":
+            r = await submission_service.approve_submission(submission_id)
+        else:
+            r = await submission_service.reject_submission(submission_id, admin_note)
+    except ValueError as e:
+        return {"submission_id": submission_id, "status": "error", "error": str(e)}
+    if not r.get("already"):
+        if action == "approve":
+            await _notify_task_approved(background_tasks, submission_id, None)
+        else:
+            await _notify_task_rejected(background_tasks, submission_id, r["admin_note"])
+    return r
+
+
 @router.post("/submissions/bulk-approve", summary="Approve multiple submissions at once")
 async def bulk_approve_submissions(
     req: BulkSubmissionRequest, background_tasks: BackgroundTasks, _: str = Depends(require_admin)
 ):
-    """Approve multiple submissions in one call — powers the review queue's select-all/bulk-approve action."""
-    results = await submission_service.bulk_approve(req.submission_ids)
-    for r in results:
-        if r.get("status") == "approved" and not r.get("already"):
-            await _notify_task_approved(background_tasks, r["submission_id"], None)
+    """Approve multiple submissions in one call (the panel uses /submissions/bulk-jobs instead)."""
+    results = [await _review_one("approve", sid, None, background_tasks) for sid in req.submission_ids]
     return {"status": "done", "results": results}
 
 
@@ -1018,12 +1036,83 @@ async def bulk_approve_submissions(
 async def bulk_reject_submissions(
     req: BulkSubmissionRequest, background_tasks: BackgroundTasks, _: str = Depends(require_admin)
 ):
-    """Reject multiple submissions in one call — powers the review queue's select-all/bulk-reject action."""
-    results = await submission_service.bulk_reject(req.submission_ids, req.admin_note)
-    for r in results:
-        if r.get("status") == "rejected" and not r.get("already"):
-            await _notify_task_rejected(background_tasks, r["submission_id"], r["admin_note"])
+    """Reject multiple submissions in one call (the panel uses /submissions/bulk-jobs instead)."""
+    results = [await _review_one("reject", sid, req.admin_note, background_tasks) for sid in req.submission_ids]
     return {"status": "done", "results": results}
+
+
+# ── Bulk review as a server-side job ─────────────────────────────────────────
+# The panel starts the job and polls its progress. The job runs on the server, on its own, so
+# closing the admin tab or losing the connection doesn't stop it: every selected submission is
+# still reviewed and its email stored in the outbox (which is sent every minute and survives a
+# restart). Progress lives in memory (one uvicorn worker); a restart mid-job loses only the
+# progress view and the submissions not reached yet, which simply stay pending in the queue.
+
+class BulkReviewJobRequest(BulkSubmissionRequest):
+    action: Literal["approve", "reject"]
+
+
+_review_jobs: dict[str, dict] = {}
+_review_tasks: set[asyncio.Task] = set()  # strong refs, so a running job is never garbage-collected
+_REVIEW_JOB_KEEP_SECONDS = 6 * 3600
+
+
+def _review_job_view(job: dict) -> dict:
+    return {k: v for k, v in job.items() if not k.startswith("_")}
+
+
+async def _run_review_job(job: dict, ids: list[int], admin_note: str | None) -> None:
+    try:
+        for sid in ids:
+            try:
+                r = await _review_one(job["action"], sid, admin_note)
+            except Exception as e:  # one bad row must not stop the rest
+                logger.error(f"Bulk {job['action']} failed on submission {sid}: {e}", exc_info=True)
+                r = {"submission_id": sid, "status": "error", "error": "Unexpected error, see server logs"}
+            if r.get("status") == "error":
+                job["errors"].append({"submission_id": sid, "error": r.get("error")})
+            elif r.get("already"):
+                job["already"] += 1
+            else:
+                job["changed"] += 1
+            job["done"] += 1
+    finally:
+        job["status"] = "done"
+        job["finished_at"] = time.time()
+        from middleware import admin_cache
+        admin_cache.clear()  # this write happened after the POST that would normally clear it
+        logger.info(f"Bulk {job['action']} job {job['id']}: {job['changed']} changed, "
+                    f"{job['already']} already, {len(job['errors'])} errors of {job['total']}")
+        await drain_outbox()  # send now; the every-minute drain covers anything left
+
+
+@router.post("/submissions/bulk-jobs", summary="Start a bulk approve/reject that runs on the server")
+async def start_bulk_review_job(req: BulkReviewJobRequest, _: str = Depends(require_admin)):
+    """Returns at once with a job id; poll GET /submissions/bulk-jobs/{id} for progress."""
+    import contextvars
+    import uuid
+    now = time.time()
+    for jid in [j for j, job in _review_jobs.items()
+                if job["status"] == "done" and now - job["finished_at"] > _REVIEW_JOB_KEEP_SECONDS]:
+        _review_jobs.pop(jid, None)
+    ids = list(dict.fromkeys(req.submission_ids))  # drop duplicates, keep order
+    job = {"id": uuid.uuid4().hex[:12], "action": req.action, "status": "running", "total": len(ids),
+           "done": 0, "changed": 0, "already": 0, "errors": [], "started_at": now, "finished_at": None}
+    _review_jobs[job["id"]] = job
+    # A fresh context: the job outlives this request, so it must not write into its DB-usage counter.
+    task = asyncio.create_task(_run_review_job(job, ids, req.admin_note), context=contextvars.Context())
+    _review_tasks.add(task)
+    task.add_done_callback(_review_tasks.discard)
+    return _review_job_view(job)
+
+
+@router.get("/submissions/bulk-jobs/{job_id}", summary="Progress of a bulk approve/reject job")
+async def get_bulk_review_job(job_id: str, _: str = Depends(require_admin)):
+    """In memory only, so polling it reads no database rows."""
+    job = _review_jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="This job is no longer known to the server (it may have restarted).")
+    return _review_job_view(job)
 
 
 # ──────────────────────────────────────────────

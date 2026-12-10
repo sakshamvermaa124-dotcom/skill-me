@@ -378,3 +378,79 @@ class TestSubmissionReviewQueue:
         assert send.call_count == 2
         assert {c.kwargs["email"] for c in send.call_args_list} == {"bulkreject0@example.com", "bulkreject1@example.com"}
         assert all(c.kwargs["admin_note"] == "Missing @SkillMe tag" for c in send.call_args_list)
+
+
+async def _make_pending_submissions(client, test_batch, prefix, n, week=1):
+    from tests.conftest import seed_student
+    ids = []
+    for i in range(n):
+        sid = await seed_student(test_db, email=f"{prefix}{i}@example.com")
+        await seed_enrollment(test_db, sid, test_batch["id"])
+        r = await client.post(
+            "/api/students/submit-task",
+            headers=auth_headers(sid),
+            json={"student_id": sid, "batch_id": test_batch["id"], "week": week,
+                  "linkedin_url": "https://www.linkedin.com/posts/test-post"},
+        )
+        ids.append(r.json()["submission_id"])
+    return ids
+
+
+async def _wait_for_job(client, admin_headers, job_id):
+    import asyncio
+    for _ in range(200):
+        r = await client.get(f"/api/admin/submissions/bulk-jobs/{job_id}", headers=admin_headers)
+        assert r.status_code == 200
+        if r.json()["status"] == "done":
+            return r.json()
+        await asyncio.sleep(0.01)
+    raise AssertionError("bulk job never finished")
+
+
+@pytest.mark.admin
+class TestBulkReviewJob:
+    """The panel's bulk approve/reject: starts a server-side job and polls its progress."""
+
+    async def test_approve_job_reviews_all_and_emails_each(self, client, admin_headers, test_batch):
+        ids = await _make_pending_submissions(client, test_batch, "jobok", 3)
+        r = await client.post("/api/admin/submissions/bulk-jobs",
+                              json={"action": "approve", "submission_ids": ids + [ids[0], 999999]},
+                              headers=admin_headers)
+        assert r.status_code == 200
+        started = r.json()
+        assert started["total"] == 4  # the duplicate is dropped, the unknown id is kept
+        job = await _wait_for_job(client, admin_headers, started["id"])
+        assert (job["done"], job["changed"], job["already"]) == (4, 3, 0)
+        assert [e["submission_id"] for e in job["errors"]] == [999999]
+
+        rows = await test_db.fetch_all(
+            f"SELECT status FROM submissions WHERE id IN ({','.join('?' * len(ids))})", tuple(ids))
+        assert {row["status"] for row in rows} == {"approved"}
+        import routes.admin as admin_route
+        sent = {c.kwargs["email"] for c in admin_route.email_service.send_task_approved.call_args_list}
+        assert sent == {"jobok0@example.com", "jobok1@example.com", "jobok2@example.com"}
+
+    async def test_reject_job_uses_note_and_counts_already_reviewed(self, client, admin_headers, test_batch):
+        ids = await _make_pending_submissions(client, test_batch, "jobno", 2, week=2)
+        await client.post(f"/api/admin/submissions/{ids[0]}/reject", json={"admin_note": "x"}, headers=admin_headers)
+        import routes.admin as admin_route
+        admin_route.email_service.send_task_rejected.reset_mock()
+
+        r = await client.post("/api/admin/submissions/bulk-jobs",
+                              json={"action": "reject", "submission_ids": ids, "admin_note": "Add the tag"},
+                              headers=admin_headers)
+        job = await _wait_for_job(client, admin_headers, r.json()["id"])
+        assert (job["done"], job["changed"], job["already"], job["errors"]) == (2, 1, 1, [])
+        send = admin_route.email_service.send_task_rejected
+        assert send.call_count == 1  # the one already rejected is not emailed again
+        assert send.call_args.kwargs["email"] == "jobno1@example.com"
+        assert send.call_args.kwargs["admin_note"] == "Add the tag"
+
+    async def test_job_needs_admin_and_valid_action(self, client, admin_headers):
+        r = await client.post("/api/admin/submissions/bulk-jobs", json={"action": "approve", "submission_ids": [1]})
+        assert r.status_code in (401, 403)
+        r = await client.post("/api/admin/submissions/bulk-jobs",
+                              json={"action": "delete", "submission_ids": [1]}, headers=admin_headers)
+        assert r.status_code == 422
+        r = await client.get("/api/admin/submissions/bulk-jobs/nope", headers=admin_headers)
+        assert r.status_code == 404

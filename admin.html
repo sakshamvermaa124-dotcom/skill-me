@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="theme.css?v=6b34a17087">
-  <link rel="stylesheet" href="admin.css?v=99d725539b">
+  <link rel="stylesheet" href="admin.css?v=e9e3dd2d5d">
   <script src="theme.js?v=515b2d143f" defer></script>
 </head>
 <body>
@@ -606,6 +606,39 @@
   </div>
 </div>
 
+<!-- ─── BULK REVIEW (approve / reject selected submissions) ─── -->
+<div class="modal-overlay" id="bulk-review-modal">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="br-title">
+    <div class="modal-header">
+      <div class="modal-title" id="br-title">Review submissions</div>
+      <button class="modal-close" aria-label="Close" onclick="closeBulkReviewModal()">&times;</button>
+    </div>
+    <div class="modal-body">
+      <!-- Step 1: confirm -->
+      <div id="br-confirm">
+        <p class="br-lead" id="br-confirm-text"></p>
+        <div id="br-note-wrap" style="display:none">
+          <label class="br-label" for="br-note">Note for the students (shown in their email and dashboard)</label>
+          <textarea class="form-input br-note" id="br-note" rows="3" maxlength="500"></textarea>
+        </div>
+      </div>
+      <!-- Step 2: progress, then the result -->
+      <div id="br-progress" style="display:none">
+        <div class="br-pct-row"><span class="br-pct" id="br-pct">0%</span><span class="br-count" id="br-count"></span></div>
+        <div class="progress-bar br-bar" role="progressbar" aria-labelledby="br-title" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="br-bar">
+          <div class="progress-fill" id="br-fill" style="width:0%"></div>
+        </div>
+        <div class="br-safe" id="br-safe">
+          <b>Safe to close.</b> This runs on the server, not in your browser. If you close this window or the tab,
+          every selected submission is still reviewed and each student's email is still sent.
+        </div>
+        <div class="br-result" id="br-result" style="display:none"></div>
+      </div>
+    </div>
+    <div class="modal-footer" id="br-foot"></div>
+  </div>
+</div>
+
 <!-- ─── EMAIL BODY MODAL ─── -->
 <div class="modal-overlay" id="email-body-modal">
   <div class="modal" style="max-width:800px; width:90%; max-height:85vh; display:flex; flex-direction:column;">
@@ -656,7 +689,7 @@
 </div>
 
 <script src="config.js?v=a6d0001538" defer></script>
-<script src="admin.js?v=fd9b13909d" defer></script>
+<script src="admin.js?v=20a541dba8" defer></script>
 <script src="admin-email.js?v=95e4d152d0" defer></script>
 <script src="admin-recovery.js?v=8be44ae151" defer></script>
 <script src="admin-geo.js?v=d5f0a5e3b7" defer></script>
