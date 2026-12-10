@@ -799,7 +799,7 @@ _LINKEDIN_POST_RE = re.compile(
 # and each call scans thousands of rows. Turso bills per row read, so successful answers are
 # kept in memory for a few minutes: database reads then stay flat however many people visit.
 _PUBLIC_CACHE_TTL = 300  # seconds: the "recently approved" list, so "5m ago" stays honest
-_SLOW_CACHE_TTL = 1800   # seconds: counts and the wall, which change a few times a day
+_SLOW_CACHE_TTL = 1800   # seconds: the wall, which changes a few times a day
 _public_cache: dict = {}
 
 
@@ -815,6 +815,23 @@ def _cache_put(key, value):
     return value
 
 
+_WALL_FIRST_ROWS = 60  # usually enough for 12 posts; Turso reads 2 rows per submission (+ its student)
+_WALL_MAX_ROWS = 300
+
+
+async def _wall_rows(n: int) -> list[dict]:
+    return await db.fetch_all(
+        """SELECT s.student_id, s.week, s.linkedin_url, s.reviewed_at,
+                  st.first_name, st.last_name, st.college, st.domain
+           FROM submissions s
+           JOIN students st ON st.id = s.student_id
+           WHERE s.status = 'approved'
+           ORDER BY COALESCE(s.reviewed_at, s.submitted_at) DESC
+           LIMIT ?""",
+        (n,),
+    )
+
+
 @router.get("/wall", summary="Wall of work: latest approved LinkedIn posts, one per student")
 async def get_wall_of_work(limit: int = 12):
     limit = max(1, min(limit, 30))
@@ -822,19 +839,20 @@ async def get_wall_of_work(limit: int = 12):
     if cached is not None:
         return cached
     try:
-        rows = await db.fetch_all(
-            """SELECT s.student_id, s.week, s.linkedin_url, s.reviewed_at,
-                      st.first_name, st.last_name, st.college, st.domain
-               FROM submissions s
-               JOIN students st ON st.id = s.student_id
-               WHERE s.status = 'approved'
-               ORDER BY COALESCE(s.reviewed_at, s.submitted_at) DESC
-               LIMIT 300"""
-        )
+        # Newest first, so the posts found in the first 60 rows are exactly the ones the full
+        # 300 would give. Only read the full 300 (600 Turso rows) when 60 weren't enough.
+        rows = await _wall_rows(_WALL_FIRST_ROWS)
+        posts = _wall_posts(rows, limit)
+        if len(posts) < limit and len(rows) == _WALL_FIRST_ROWS:
+            posts = _wall_posts(await _wall_rows(_WALL_MAX_ROWS), limit)
     except Exception as e:
         logger.warning("wall of work failed: %s", e)
         return {"posts": []}
+    return _cache_put(("wall", limit), {"posts": posts})
 
+
+def _wall_posts(rows: list[dict], limit: int) -> list[dict]:
+    """The newest real LinkedIn post per student, at most `limit` of them."""
     posts, seen = [], set()
     for r in rows:
         url = (r["linkedin_url"] or "").strip()
@@ -852,7 +870,49 @@ async def get_wall_of_work(limit: int = 12):
         })
         if len(posts) >= limit:
             break
-    return _cache_put(("wall", limit), {"posts": posts})
+    return posts
+
+
+# Homepage counts. The page shows two: approved tasks and colleges. Counting them from scratch
+# reads every approved submission and every student (~3,600 Turso rows in Dec), so instead:
+# - colleges: keep the set of college names and, on each refresh, read only students added
+#   since the last one (their id is above the highest id seen). Colleges are never edited.
+# - approved: recount only when the newest approval changed (every approval stamps a new
+#   reviewed_at, and the feed reads the newest one anyway), at most once per 30 minutes.
+# Deleting a student or reversing an approval isn't seen by either shortcut, so both are
+# recounted from scratch at least every 6 hours. One Render process, so module state is fine.
+_APPROVED_RECOUNT_MIN = 1800  # seconds: as fresh as the old 30-minute cache
+_STATS_FULL_RECOUNT = 6 * 3600
+_stats_state: dict = {}
+
+
+def _is_college(value) -> bool:
+    # Same test as SQL's `college IS NOT NULL AND TRIM(college) != ''` (TRIM strips spaces only).
+    return value is not None and str(value).strip(" ") != ""
+
+
+async def _public_stats(newest) -> dict:
+    """newest = (id, shown_at) of the newest approved submission, or None if there are none."""
+    st, now = _stats_state, time.monotonic()
+    if not st or now - st["full_at"] >= _STATS_FULL_RECOUNT:
+        top = await db.fetch_one("SELECT MAX(id) AS m FROM students")  # before the scan: no gap
+        rows = await db.fetch_all(
+            "SELECT DISTINCT college FROM students WHERE college IS NOT NULL AND TRIM(college) != ''")
+        approved = await db.fetch_one("SELECT count(id) AS count FROM submissions WHERE status = 'approved'")
+        st.clear()
+        st.update(full_at=now, approved_at=now, newest=newest,
+                  max_id=(top["m"] if top else None) or 0,
+                  colleges={r["college"] for r in rows},
+                  approved=approved["count"] if approved else 0)
+    else:
+        new = await db.fetch_all("SELECT id, college FROM students WHERE id > ? ORDER BY id", (st["max_id"],))
+        st["colleges"].update(r["college"] for r in new if _is_college(r["college"]))
+        if new:
+            st["max_id"] = max(st["max_id"], new[-1]["id"])
+        if newest != st["newest"] and now - st["approved_at"] >= _APPROVED_RECOUNT_MIN:
+            approved = await db.fetch_one("SELECT count(id) AS count FROM submissions WHERE status = 'approved'")
+            st.update(approved=approved["count"] if approved else 0, approved_at=now, newest=newest)
+    return {"total_submissions_approved": st["approved"], "total_colleges": len(st["colleges"])}
 
 
 @router.get("/public-activity", summary="Get live public proof-of-work activity feed")
@@ -882,29 +942,6 @@ async def get_public_activity():
     if cached is not None:
         return cached
     try:
-        # The counts look at every student / approved submission (~6,700 Turso rows read in
-        # production on 9 Dec), so they get the longer cache; the list below stays fresh.
-        stats = _cache_get("public-stats", _SLOW_CACHE_TTL)
-        if stats is None:
-            db_approved = await db.fetch_one("SELECT count(id) as count FROM submissions WHERE status = 'approved'")
-            db_students = await db.fetch_one("SELECT count(id) as count FROM students")
-            db_certs = await db.fetch_one("SELECT count(id) as count FROM certificates")
-            db_colleges = await db.fetch_one("SELECT count(DISTINCT college) as count FROM students WHERE college IS NOT NULL AND TRIM(college) != ''")
-            db_review = await db.fetch_one(
-                """SELECT AVG((julianday(reviewed_at) - julianday(submitted_at)) * 24) AS hours
-                   FROM submissions
-                   WHERE status = 'approved' AND reviewed_at IS NOT NULL
-                     AND julianday('now') - julianday(reviewed_at) <= 30"""
-            )
-            hours = db_review["hours"] if db_review else None
-            stats = _cache_put("public-stats", {
-                "total_submissions_approved": db_approved["count"] if db_approved else 0,
-                "total_students": db_students["count"] if db_students else 0,
-                "total_certificates": db_certs["count"] if db_certs else 0,
-                "total_colleges": db_colleges["count"] if db_colleges else 0,
-                "avg_review_hours": round(float(hours), 1) if hours is not None else None,
-            })
-
         activities = []
         recent_subs = await db.fetch_all(
             """SELECT s.id, s.week, s.submitted_at, s.reviewed_at,
@@ -914,6 +951,9 @@ async def get_public_activity():
                WHERE s.status = 'approved'
                ORDER BY COALESCE(s.reviewed_at, s.submitted_at) DESC LIMIT 12"""
         )
+        newest = recent_subs[0] if recent_subs else None
+        stats = await _public_stats(
+            (newest["id"], newest["reviewed_at"] or newest["submitted_at"]) if newest else None)
         for sub in recent_subs:
             fname = (sub["first_name"] or "").strip()
             lname = (sub["last_name"] or "").strip()

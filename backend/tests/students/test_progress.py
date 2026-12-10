@@ -169,8 +169,7 @@ class TestPublicActivity:
         r = await client.get("/api/students/public-activity")
         assert r.status_code == 200
         data = r.json()
-        assert data["stats"]["total_students"] == 1
-        assert data["stats"]["total_submissions_approved"] == 0
+        assert data["stats"] == {"total_submissions_approved": 0, "total_colleges": 0}
         assert data["activities"] == []
 
 
