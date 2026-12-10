@@ -1472,7 +1472,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     setTasksError(false);
     try {
-      const res = await fetch(`${API}/api/tasks/current/${student.id}/${batchId}`);
+      const res = await fetch(`${API}/api/tasks/current/${student.id}/${batchId}`, { headers: authHeaders() });
       if (!res.ok) throw new Error('tasks ' + res.status);
       const taskData = await res.json();
       renderTasks(taskData.tasks || [], taskData.linkedin_templates || {}, submissions, { studentId: student.id, batchId });

@@ -4,6 +4,7 @@ Curriculum Tests — every domain serves 3 real 4-week tracks and domain labels 
 import pytest
 
 from services.project_curriculum import PROJECT_CURRICULUM, resolve_domain_key, get_project_track_for_student
+from tests.conftest import auth_headers
 
 EXPECTED_DOMAINS = {
     "web-dev", "python", "react", "node", "java", "ml", "data-science", "flutter",
@@ -176,7 +177,8 @@ class TestLinkedInCaption:
         sid = r.json()["student_id"]
         e = await client.post(f"/api/admin/students/{sid}/enroll", headers=admin_headers)
         bid = e.json()["batch_id"]
-        data = (await client.get(f"/api/tasks/current/{sid}/{bid}")).json()
+        data = (await client.get(f"/api/tasks/current/{sid}/{bid}",
+                                 headers=auth_headers(sid, f"cap-{domain}@example.com"))).json()
         return data["linkedin_templates"]["1"]
 
     @pytest.mark.parametrize("domain", ["UI/UX Design", "Cloud / AWS", "python"])

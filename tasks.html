@@ -452,7 +452,15 @@
                 }
 
                 // batch_id is an internal enrollment reference; the backend resolves it (0 = "mine").
-                const res = await fetch(`${API}/api/tasks/current/${studentId}/${batchId || 0}`);
+                const token = localStorage.getItem('token');
+                const res = await fetch(`${API}/api/tasks/current/${studentId}/${batchId || 0}`, {
+                    headers: token ? { 'Authorization': `Bearer ${token}` } : {},
+                    credentials: 'include'
+                });
+                if (res.status === 401 || res.status === 403) {
+                    showState('Please <a href="/dashboard">log in to your dashboard</a> to view your tasks.');
+                    return;
+                }
                 if (res.status === 404) {
                     showState('Your tasks will appear here once you are enrolled. <a href="/dashboard">Back to dashboard</a>');
                     return;

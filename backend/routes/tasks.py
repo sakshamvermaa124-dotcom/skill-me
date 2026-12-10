@@ -1,11 +1,6 @@
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import Response
+from fastapi import APIRouter, Depends, HTTPException
 from db.database import db
-import io
-from reportlab.lib.pagesizes import letter
-from reportlab.lib import colors
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, HRFlowable
+from middleware.student_auth import assert_owns, require_student
 from services.project_curriculum import get_project_track_for_student, resolve_domain_key
 from services.showcase import showcase_for, hashtags_for
 from services.enrollment_service import enrollment_service
@@ -73,40 +68,11 @@ async def _load_student_enrollment(student_id: int, batch_id: int | None) -> tup
     return student, enrollment
 
 
-@router.get("/latest/pdf")
-async def generate_task_pdf(student_id: int, batch_id: int | None = None):
-    student, batch = await _load_student_enrollment(student_id, batch_id)
-    
-    project_track = get_project_track_for_student(batch["domain"], student_id)
-    
-    buffer = io.BytesIO()
-    doc = SimpleDocTemplate(buffer, pagesize=letter,
-                            rightMargin=40, leftMargin=40,
-                            topMargin=40, bottomMargin=40)
-    
-    styles = getSampleStyleSheet()
-    title_style = ParagraphStyle('MainTitle', parent=styles['Title'], fontName='Helvetica-Bold', fontSize=20, textColor=colors.HexColor('#0f172a'), spaceAfter=8)
-    subtitle_style = ParagraphStyle('SubTitle', parent=styles['Normal'], fontName='Helvetica-Oblique', fontSize=10, textColor=colors.HexColor('#64748b'), spaceAfter=15)
-    heading_style = ParagraphStyle('CustomHeading2', parent=styles['Heading2'], fontName='Helvetica-Bold', fontSize=12, textColor=colors.HexColor('#1d4ed8'), spaceBefore=12, spaceAfter=6)
-    normal_style = ParagraphStyle('CustomNormal', parent=styles['Normal'], fontName='Helvetica', fontSize=9, textColor=colors.HexColor('#334155'), leading=14, spaceAfter=6)
-    
-    story = []
-    story.append(Paragraph("<b>SkillMe Virtual Internship</b>", title_style))
-    story.append(Paragraph(f"Complete 4-Week Project Specification &bull; {project_track['project_name']}", subtitle_style))
-    story.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor('#cbd5e1'), spaceAfter=12))
-    
-    story.append(Paragraph(f"Intern: <b>{student['first_name']} {student['last_name']}</b> | Domain: <b>{batch['domain']}</b>", heading_style))
-    story.append(Paragraph(f"<b>Assigned Project:</b> {project_track['project_name']}<br/><i>{project_track['tagline']}</i>", normal_style))
-    
-    doc.build(story)
-    pdf = buffer.getvalue()
-    buffer.close()
-    headers = {"Content-Disposition": "inline; filename=skillme-4week-project-guide.pdf"}
-    return Response(content=pdf, media_type="application/pdf", headers=headers)
-
-
 @router.get("/current/{student_id}/{batch_id}")
-async def get_current_tasks(student_id: int, batch_id: int):
+async def get_current_tasks(student_id: int, batch_id: int, me: dict = Depends(require_student)):
+    # Signed-in students only, and only their own applications: this answer includes the
+    # student's name, so without the check anyone could read names by trying ids (fixed 11 Dec).
+    await assert_owns(me, student_id)
     student, batch = await _load_student_enrollment(student_id, batch_id)
 
     prog = await db.fetch_one(

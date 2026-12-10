@@ -153,12 +153,14 @@ class TestProgressSingleEnrollment:
         assert data["progress"] == []
 
     async def test_tasks_with_wrong_batch_id_use_own_enrollment(self, client, enrolled_student):
-        r = await client.get(f"/api/tasks/current/{enrolled_student['id']}/987654")
+        r = await client.get(f"/api/tasks/current/{enrolled_student['id']}/987654",
+                              headers=auth_headers(enrolled_student["id"], enrolled_student["email"]))
         assert r.status_code == 200
         assert r.json()["enrollment"]["batch_id"] == enrolled_student["batch_id"]
 
     async def test_tasks_for_unenrolled_student_404(self, client, test_student):
-        r = await client.get(f"/api/tasks/current/{test_student['id']}/1")
+        r = await client.get(f"/api/tasks/current/{test_student['id']}/1",
+                              headers=auth_headers(test_student["id"], test_student["email"]))
         assert r.status_code == 404
 
 
