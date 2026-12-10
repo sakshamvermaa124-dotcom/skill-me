@@ -9,6 +9,8 @@ from tests.conftest import test_db, seed_student, seed_batch, seed_enrollment
 
 STATUS_URL = "/api/admin/students/{}/status"
 MT_URL = "/api/admin/multiple-tries"
+# The matching tests look at every matched group, submissions or not.
+MT_ANY = f"{MT_URL}?min_submissions=0"
 
 
 async def _applicant(email, first="Asha", last="Rao", phone=None, linkedin=None, college=None,
@@ -153,7 +155,7 @@ class TestMultipleTriesEndpoint:
         a = await _applicant("first@example.com", phone="+91 98450 12345", linkedin="linkedin.com/in/asha-rao")
         b = await _applicant("second@example.com", first="Asha", last="R", phone="9845012345")
         await _applicant("unrelated@example.com", first="Ravi", last="Kumar", phone="9000011111")
-        r = await client.get(MT_URL, headers=admin_headers)
+        r = await client.get(MT_ANY, headers=admin_headers)
         assert r.status_code == 200, r.text
         data = r.json()
         assert data["total"] == 1 and data["people"] == 2
@@ -166,14 +168,14 @@ class TestMultipleTriesEndpoint:
     async def test_test_accounts_are_left_out(self, client, admin_headers):
         await _applicant("real@example.com", phone="9845012345")
         await _applicant("qa@example.com", phone="9845012345", is_test=1)
-        assert (await client.get(MT_URL, headers=admin_headers)).json()["total"] == 0
+        assert (await client.get(MT_ANY, headers=admin_headers)).json()["total"] == 0
 
     async def test_status_is_read_live_after_not_accepting(self, client, admin_headers):
         a = await _applicant("one@example.com", phone="9845012345")
         await _applicant("two@example.com", phone="9845012345")
-        await client.get(MT_URL, headers=admin_headers)
+        await client.get(MT_ANY, headers=admin_headers)
         await client.patch(STATUS_URL.format(a), json={"status": "rejected"}, headers=admin_headers)
-        members = (await client.get(MT_URL, headers=admin_headers)).json()["groups"][0]["members"]
+        members = (await client.get(MT_ANY, headers=admin_headers)).json()["groups"][0]["members"]
         assert {m["id"]: m["status"] for m in members}[a] == "rejected"
 
     async def test_normal_lists_tag_the_flagged_people(self, client, admin_headers):
@@ -182,14 +184,14 @@ class TestMultipleTriesEndpoint:
         c = await _applicant("three@example.com", first="Ravi", last="Kumar")
         students = (await client.get("/api/admin/students", headers=admin_headers)).json()["students"]
         assert {s["id"]: s["multiple_tries"] for s in students} == {a: True, b: True, c: False}
-        assert (await client.get(f"{MT_URL}/summary", headers=admin_headers)).json() == {"groups": 1, "people": 2}
+        assert (await client.get(f"{MT_URL}/summary?min_submissions=0", headers=admin_headers)).json() == {"groups": 1, "people": 2}
 
     async def test_deleted_student_disappears_from_the_group(self, client, admin_headers):
         await _applicant("one@example.com", phone="9845012345")
         b = await _applicant("two@example.com", phone="9845012345")
-        assert (await client.get(MT_URL, headers=admin_headers)).json()["total"] == 1
+        assert (await client.get(MT_ANY, headers=admin_headers)).json()["total"] == 1
         assert (await client.delete(f"/api/admin/students/{b}", headers=admin_headers)).status_code == 200
-        assert (await client.get(MT_URL, headers=admin_headers)).json()["total"] == 0
+        assert (await client.get(MT_ANY, headers=admin_headers)).json()["total"] == 0
 
     async def test_page_views_do_not_rescan_the_students_table(self, client, admin_headers, monkeypatch):
         for i in range(6):
@@ -197,9 +199,9 @@ class TestMultipleTriesEndpoint:
         await _applicant("dup@example.com", phone="9845000001")
         spy = _ReadSpy(monkeypatch)
 
-        await client.get(MT_URL, headers=admin_headers)          # first use: one full scan
-        await client.get(MT_URL, headers=admin_headers)          # within a minute: no index read at all
-        await client.get(f"{MT_URL}/summary", headers=admin_headers)
+        await client.get(MT_ANY, headers=admin_headers)          # first use: one full scan
+        await client.get(MT_ANY, headers=admin_headers)          # within a minute: no index read at all
+        await client.get(f"{MT_URL}/summary?min_submissions=0", headers=admin_headers)
         await client.get("/api/admin/students", headers=admin_headers)
         assert len(spy.calls) == 1
         assert "WHERE" not in spy.calls[0][0] and spy.calls[0][1] == 7
@@ -207,7 +209,7 @@ class TestMultipleTriesEndpoint:
         # A new applicant arrives; after the once-a-minute check the index reads only that row.
         new = await _applicant("late@example.com", phone="9845000002")
         mt._index.checked_at -= mt.NEW_ROWS_CHECK_SECONDS + 1
-        data = (await client.get(MT_URL, headers=admin_headers)).json()
+        data = (await client.get(MT_ANY, headers=admin_headers)).json()
         assert len(spy.calls) == 2
         assert "WHERE id > ?" in spy.calls[1][0] and spy.calls[1][1] == 1
         assert any(new in [m["id"] for m in g["members"]] for g in data["groups"])
@@ -215,16 +217,16 @@ class TestMultipleTriesEndpoint:
     async def test_fresh_rescans_to_pick_up_edits(self, client, admin_headers):
         await _applicant("one@example.com", phone="9845012345")
         b = await _applicant("two@example.com", first="Ravi", last="Kumar", phone="9000011111")
-        assert (await client.get(MT_URL, headers=admin_headers)).json()["total"] == 0
+        assert (await client.get(MT_ANY, headers=admin_headers)).json()["total"] == 0
         await test_db.execute("UPDATE students SET phone = '9845012345' WHERE id = ?", (b,))
-        assert (await client.get(MT_URL, headers=admin_headers)).json()["total"] == 0  # edit not seen yet
-        assert (await client.get(f"{MT_URL}?fresh=true", headers=admin_headers)).json()["total"] == 1
+        assert (await client.get(MT_ANY, headers=admin_headers)).json()["total"] == 0  # edit not seen yet
+        assert (await client.get(f"{MT_ANY}&fresh=true", headers=admin_headers)).json()["total"] == 1
 
     async def test_paginates_groups(self, client, admin_headers):
         for i in range(3):
             await _applicant(f"a{i}@example.com", first=f"P{i}", last="X", phone=f"98450{i:05d}")
             await _applicant(f"b{i}@example.com", first=f"Q{i}", last="Y", phone=f"98450{i:05d}")
-        data = (await client.get(f"{MT_URL}?limit=2&page=2", headers=admin_headers)).json()
+        data = (await client.get(f"{MT_ANY}&limit=2&page=2", headers=admin_headers)).json()
         assert data["total"] == 3 and data["total_pages"] == 2 and len(data["groups"]) == 1
 
     async def test_requires_admin(self, client):
@@ -269,6 +271,60 @@ class TestMultipleTriesSubmissions:
         await self._submit(c, batch)
         subs = (await client.get("/api/admin/submissions?status=pending", headers=admin_headers)).json()["submissions"]
         assert {s["student_id"]: s["multiple_tries"] for s in subs} == {a: True, c: False}
+
+
+@pytest.mark.admin
+class TestOnlyPeopleWhoSubmittedMoreThanOneTask:
+    """Both views list only people with 2+ emails AND 2+ task submissions across those accounts."""
+
+    async def _submit(self, sid, batch, week=1, status="pending"):
+        return await TestMultipleTriesSubmissions._submit(self, sid, batch, week, status)
+
+    async def _three_groups(self):
+        batch = await seed_batch(test_db)
+        # Two accounts, one task each: 2 in total, so listed
+        a1 = await _applicant("a1@example.com", first="Asha", last="Rao", phone="9845012345")
+        a2 = await _applicant("a2@example.com", first="Asha", last="Rao", phone="9845012345")
+        await self._submit(a1, batch, week=1, status="approved")
+        await self._submit(a2, batch, week=1)
+        # One task in total: left out
+        b1 = await _applicant("b1@example.com", first="Ravi", last="Kumar", phone="9000011111")
+        await _applicant("b2@example.com", first="Ravi", last="Kumar", phone="9000011111")
+        await self._submit(b1, batch, week=1)
+        # Never submitted: left out
+        await _applicant("c1@example.com", first="Meera", last="Iyer", phone="9111122222")
+        await _applicant("c2@example.com", first="Meera", last="Iyer", phone="9111122222")
+        return a1, a2
+
+    async def test_students_view_lists_only_people_with_two_or_more_tasks(self, client, admin_headers):
+        a1, a2 = await self._three_groups()
+        data = (await client.get(MT_URL, headers=admin_headers)).json()
+        assert data["total"] == 1 and data["people"] == 2
+        g = data["groups"][0]
+        assert {m["id"] for m in g["members"]} == {a1, a2}
+        assert g["tasks"] == {"submitted": 2, "approved": 1, "pending": 1, "rejected": 0}
+        by_id = {m["id"]: m for m in g["members"]}
+        assert by_id[a1]["tasks"]["approved"] == 1 and by_id[a2]["tasks"]["pending"] == 1
+        # Only the fields the card shows
+        assert set(by_id[a1]) == {"id", "first_name", "last_name", "email", "domain", "status",
+                                  "created_at", "tasks", "matched_on"}
+        assert (await client.get(f"{MT_URL}/summary", headers=admin_headers)).json() == {"groups": 1, "people": 2}
+        # Opting out of the minimum still shows every matched group
+        assert (await client.get(MT_ANY, headers=admin_headers)).json()["total"] == 3
+
+    async def test_submissions_view_lists_only_the_same_people(self, client, admin_headers):
+        a1, a2 = await self._three_groups()
+        data = (await client.get(f"{MT_URL}/submissions", headers=admin_headers)).json()
+        assert data["count"] == 2 and len(data["groups"]) == 1
+        assert {s["student_id"] for s in data["groups"][0]["submissions"]} == {a1, a2}
+
+    async def test_status_filter_narrows_what_is_shown_not_who_qualifies(self, client, admin_headers):
+        a1, a2 = await self._three_groups()
+        data = (await client.get(f"{MT_URL}/submissions?status=pending", headers=admin_headers)).json()
+        # Asha has only one pending task but two in total, so she still shows, with that one task
+        assert data["count"] == 1
+        assert [s["student_id"] for s in data["groups"][0]["submissions"]] == [a2]
+        assert data["groups"][0]["tasks"]["submitted"] == 2
 
 
 class TestNotAcceptedEmail:
@@ -389,17 +445,17 @@ class TestIndexStaysConsistent:
     async def test_a_rescan_does_not_bring_back_a_deleted_student(self, client, admin_headers):
         await _applicant("one@example.com", phone="9845012345")
         b = await _applicant("two@example.com", phone="9845012345")
-        assert (await client.get(MT_URL, headers=admin_headers)).json()["total"] == 1
+        assert (await client.get(MT_ANY, headers=admin_headers)).json()["total"] == 1
         # The delete lands while a scan that still saw the row is in flight: simulate by forgetting
         # first and then letting a full scan read the (still present) row.
         mt.forget(b)
-        assert (await client.get(f"{MT_URL}?fresh=true", headers=admin_headers)).json()["total"] == 0
+        assert (await client.get(f"{MT_ANY}&fresh=true", headers=admin_headers)).json()["total"] == 0
 
     async def test_marking_as_test_removes_and_marking_real_restores(self, client, admin_headers):
         await _applicant("one@example.com", phone="9845012345")
         b = await _applicant("two@example.com", phone="9845012345")
-        assert (await client.get(MT_URL, headers=admin_headers)).json()["total"] == 1
+        assert (await client.get(MT_ANY, headers=admin_headers)).json()["total"] == 1
         await client.patch(f"/api/admin/students/{b}/test-flag", json={"is_test": True}, headers=admin_headers)
-        assert (await client.get(MT_URL, headers=admin_headers)).json()["total"] == 0
+        assert (await client.get(MT_ANY, headers=admin_headers)).json()["total"] == 0
         await client.patch(f"/api/admin/students/{b}/test-flag", json={"is_test": False}, headers=admin_headers)
-        assert (await client.get(MT_URL, headers=admin_headers)).json()["total"] == 1
+        assert (await client.get(MT_ANY, headers=admin_headers)).json()["total"] == 1

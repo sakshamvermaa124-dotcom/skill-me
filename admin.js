@@ -332,7 +332,7 @@ function studentCard(s, { selectable = true, alumni = false } = {}) {
     s.quiz_total ? `<span class="sc-tag" title="Screening quiz score">🧠 ${esc(s.quiz_score)}/${esc(s.quiz_total)}</span>` : '',
     s.other_domains ? `<span class="sc-tag" title="Same email, other tracks">＋ ${esc(s.other_domains)}</span>` : '',
     s.matched_on ? multiReasonTags(s.matched_on)
-      : s.multiple_tries ? `<span class="sc-tag is-multi" title="Also applied under another email: see Multiple tries">🔁 Multiple tries</span>` : '',
+      : s.multiple_tries ? `<span class="sc-tag is-multi" title="Also applied under another email">🔁 Multiple tries</span>` : '',
   ].join('');
   const contact = s.matched_on ? [
     s.phone ? `<div class="sc-email${s.matched_on.includes('phone') ? ' is-match' : ''}">📞 ${esc(s.phone)}</div>` : '',
@@ -814,10 +814,10 @@ async function loadMultipleTries(silent = false, fresh = false) {
     allStudents = (data.groups || []).flatMap(g => g.members);
     const count = document.getElementById('students-count');
     if (count) count.textContent = multiTriesState.total
-      ? `${multiTriesState.total} ${multiTriesState.total === 1 ? 'person' : 'people'} · ${data.people} applications · newest first` : '';
+      ? `${multiTriesState.total} ${multiTriesState.total === 1 ? 'person' : 'people'} · ${data.people} accounts · 2+ tasks sent · newest first` : '';
     grid.innerHTML = (data.groups || []).length
-      ? data.groups.map(multiGroupHTML).join('')
-      : emptyCards('✨', 'No one has applied again under a different email.');
+      ? data.groups.map(g => mtPersonCard(g)).join('')
+      : emptyCards('✨', 'No one has sent more than one task from different emails.');
     renderPager('students-pagination', multiTriesState, 'goToMultipleTriesPage');
   } catch (e) {
     if (reqId !== _multiReq || !multiTriesState.on) return;
@@ -829,15 +829,80 @@ async function loadMultipleTries(silent = false, fresh = false) {
 const isWeakMatch = reasons => (reasons || []).length > 0 && reasons.every(r => r === 'name');
 const WEAK_NOTE = '<span class="mt-weak">Name only: could be two different people. Check before acting.</span>';
 
-function multiGroupHTML(g) {
-  const emails = new Set(g.members.map(m => String(m.email || '').toLowerCase())).size;
+// ─── MULTIPLE TRIES: one card per person (Students and Submissions) ───
+// Only people with 2+ emails who sent 2+ tasks across them (the server filters). Each account gets
+// a letter (A, B, …) so every submission row says which account sent it.
+const mtName = m => `${m.first_name || ''} ${m.last_name || ''}`.trim();
+const mtLetter = i => String.fromCharCode(65 + (i % 26));
+
+function mtTaskSplit(t) {
+  t = t || {};
+  return [['approved', 'is-ok'], ['pending', 'is-warn'], ['rejected', 'is-danger']]
+    .filter(([k]) => Number(t[k]) > 0)
+    .map(([k, cls]) => `<span class="mt-n ${cls}" title="${Number(t[k])} ${k}">${Number(t[k])} ${k}</span>`).join('');
+}
+
+function mtPersonCard(g, subs = null) {
+  const members = g.members || [];
+  const letter = new Map(members.map((m, i) => [m.id, mtLetter(i)]));
+  const emails = new Set(members.map(m => String(m.email || '').toLowerCase())).size;
+  const names = [...new Set(members.map(mtName).filter(Boolean))];
+  const title = names[0] || members[0]?.email || 'Unknown';
+  const weak = isWeakMatch(g.reasons);
+  const tasks = g.tasks || {};
   return `
-    <div class="mt-group-head">
-      <span class="mt-group-title">🔁 ${emails} emails · ${g.members.length} application${g.members.length === 1 ? '' : 's'}</span>
-      ${multiReasonTags(g.reasons)}
-      ${isWeakMatch(g.reasons) ? WEAK_NOTE : ''}
+  <section class="mt-card${weak ? ' is-weak' : ''}">
+    <header class="mt-head">
+      ${avatarHTML(title)}
+      <div class="mt-who">
+        <h3 class="mt-title">${esc(title)}${names.length > 1 ? `<span class="mt-aka">also as ${esc(names.slice(1).join(', '))}</span>` : ''}</h3>
+        <div class="mt-reasons">${multiReasonTags(g.reasons)}${weak ? WEAK_NOTE : ''}</div>
+      </div>
+      <div class="mt-stats">
+        <div class="mt-stat"><b>${emails}</b><span>emails</span></div>
+        <div class="mt-stat"><b>${Number(tasks.submitted) || 0}</b><span>tasks sent</span></div>
+      </div>
+    </header>
+    <div class="mt-table">
+      <div class="mt-row is-head" aria-hidden="true"><span>Account</span><span>Track</span><span>Status</span><span>Applied</span><span>Tasks</span></div>
+      ${members.map(m => `
+      <button type="button" class="mt-row" onclick="openStudent(${Number(m.id)})" title="Open ${esc(mtName(m) || m.email || '')}'s profile">
+        <span class="mt-acct">
+          <span class="mt-letter">${letter.get(m.id)}</span>
+          <span class="mt-acct-txt"><b>${esc(m.email || '—')}</b>${names.length > 1 ? `<small>${esc(mtName(m))}</small>` : ''}</span>
+        </span>
+        <span class="mt-cell" data-label="Track"><span class="sc-tag is-track">${esc(m.domain || '—')}</span></span>
+        <span class="mt-cell" data-label="Status">${studentStatusBadge(m.status)}</span>
+        <span class="mt-cell mt-muted" data-label="Applied" title="${esc(fmtDateTime(m.created_at))}">${esc(fmtDate(m.created_at))}</span>
+        <span class="mt-cell mt-tasks" data-label="Tasks"><b>${Number(m.tasks?.submitted) || 0}</b>${mtTaskSplit(m.tasks)}</span>
+      </button>`).join('')}
     </div>
-    ${g.members.map(m => studentCard(m, { selectable: false })).join('')}`;
+    ${subs ? `
+    <div class="mt-subs">
+      <div class="mt-subs-head">Submissions <span>${subs.length}</span></div>
+      ${subs.map(sub => mtSubRow(sub, letter)).join('')}
+    </div>` : ''}
+  </section>`;
+}
+
+function mtSubRow(s, letter) {
+  const pending = s.status === 'pending';
+  const url = safeUrl(s.linkedin_url);
+  const sel = selectedSubmissionIds.has(s.id);
+  return `
+      <div class="mt-sub${sel ? ' is-selected' : ''}">
+        ${pending ? `<label class="sc-check" title="Select"><input type="checkbox" class="submission-row-check" data-id="${Number(s.id)}" aria-label="Select week ${Number(s.week)} from ${esc(s.email || '')}" ${sel ? 'checked' : ''} onchange="toggleSubmissionSelected(${Number(s.id)}, this.checked)" /></label>` : '<span class="sc-check" aria-hidden="true"></span>'}
+        <span class="mt-week">Week ${Number(s.week) || '—'}</span>
+        <span class="mt-sub-from"><span class="mt-letter is-sm">${letter.get(s.student_id) || '?'}</span><span class="mt-sub-email" title="${esc(s.email || '')}">${esc(s.email || '—')}</span></span>
+        <span class="mt-sub-status">${statusBadge(s.status)}${Number(s.attempts) > 1 ? `<span class="mt-n" title="Resubmitted after a rejection">Attempt ${Number(s.attempts)}</span>` : ''}</span>
+        <span class="mt-muted mt-sub-when" title="${esc(fmtDateTime(s.submitted_at))}">${esc(timeAgo(s.submitted_at))}</span>
+        <span class="mt-sub-actions">
+          ${url ? `<a class="pill-btn is-xs is-info" href="${url}" target="_blank" rel="noopener noreferrer">View post ↗</a>` : ''}
+          ${pending ? `
+          <button class="pill-btn is-xs is-ok" onclick="approveSubmission(${Number(s.id)})">✓ Approve</button>
+          <button class="pill-btn is-xs is-danger" onclick="rejectSubmission(${Number(s.id)})">✕ Reject</button>` : ''}
+        </span>
+      </div>`;
 }
 
 function goToMultipleTriesPage(page) {
@@ -1603,7 +1668,7 @@ function renderSubmissions(submissions) {
   grid.innerHTML = submissions.map(submissionCard).join('');
 }
 
-// Grouped by person: who the accounts are, why they were matched, then each account's submissions.
+// Grouped by person: their accounts, why they were matched, then every task they sent.
 function renderMultiSubmissions(submissions) {
   const grid = document.getElementById('submissions-grid');
   const keep = new Set(submissions.map(s => s.id));
@@ -1612,24 +1677,12 @@ function renderMultiSubmissions(submissions) {
     .filter(g => g.submissions.length);
   const count = document.getElementById('submissions-count');
   if (count) count.textContent = submissions.length
-    ? `${submissions.length} submission${submissions.length === 1 ? '' : 's'} from ${groups.length} ${groups.length === 1 ? 'person' : 'people'} with multiple tries` : '';
+    ? `${submissions.length} submission${submissions.length === 1 ? '' : 's'} · ${groups.length} ${groups.length === 1 ? 'person' : 'people'} with 2+ emails and 2+ tasks` : '';
   if (!groups.length) {
-    grid.innerHTML = emptyCards('✨', 'No submissions from people who applied under more than one email.');
+    grid.innerHTML = emptyCards('✨', 'No one has sent more than one task from different emails.');
     return;
   }
-  grid.innerHTML = groups.map(g => `
-    <div class="mt-group-head">
-      <span class="mt-group-title">🔁 Same person?</span>
-      ${multiReasonTags(g.reasons)}
-      ${isWeakMatch(g.reasons) ? WEAK_NOTE : ''}
-      <div class="mt-group-people">${g.members.map(m => `
-        <button type="button" class="mt-person" onclick="openStudent(${Number(m.id)})">
-          <strong>${esc(`${m.first_name || ''} ${m.last_name || ''}`.trim() || '—')}</strong>
-          <span>${esc(m.email || '')}</span>
-          ${studentStatusBadge(m.status)}
-        </button>`).join('')}</div>
-    </div>
-    ${g.submissions.map(submissionCard).join('')}`).join('');
+  grid.innerHTML = groups.map(g => mtPersonCard(g, g.submissions)).join('');
 }
 
 function submissionCard(s) {
@@ -1653,7 +1706,7 @@ function submissionCard(s) {
       <div class="sc-tags">
         ${statusBadge(s.status)}
         ${Number(s.attempts) > 1 ? `<span class="sc-tag" title="Resubmitted after a rejection">🔁 Attempt ${Number(s.attempts)}</span>` : ''}
-        ${s.multiple_tries && submissionsView !== 'multiple' ? `<span class="sc-tag is-multi" title="This person also applied under another email: see Multiple tries">👥 Multiple tries</span>` : ''}
+        ${s.multiple_tries && submissionsView !== 'multiple' ? `<span class="sc-tag is-multi" title="This person also applied under another email">👥 Multiple tries</span>` : ''}
         ${s.admin_note && !pending ? `<span class="sc-tag" title="${esc(s.admin_note)}">📝 Note</span>` : ''}
       </div>
       <div class="sc-foot">
@@ -1671,7 +1724,7 @@ function submissionCard(s) {
 function toggleSubmissionSelected(id, checked) {
   if (checked) selectedSubmissionIds.add(id);
   else selectedSubmissionIds.delete(id);
-  document.querySelector(`.submission-row-check[data-id="${id}"]`)?.closest('.sc-card')?.classList.toggle('is-selected', checked);
+  document.querySelector(`.submission-row-check[data-id="${id}"]`)?.closest('.sc-card, .mt-sub')?.classList.toggle('is-selected', checked);
   updateSubmissionsBulkBar();
 }
 
@@ -1683,14 +1736,14 @@ function toggleSelectAllSubmissions(checked) {
   document.querySelectorAll('.submission-row-check').forEach(cb => {
     const id = parseInt(cb.dataset.id);
     cb.checked = selectedSubmissionIds.has(id);
-    cb.closest('.sc-card')?.classList.toggle('is-selected', cb.checked);
+    cb.closest('.sc-card, .mt-sub')?.classList.toggle('is-selected', cb.checked);
   });
   updateSubmissionsBulkBar();
 }
 
 function clearSubmissionSelection() {
   selectedSubmissionIds.clear();
-  document.querySelectorAll('.submission-row-check').forEach(cb => { cb.checked = false; cb.closest('.sc-card')?.classList.remove('is-selected'); });
+  document.querySelectorAll('.submission-row-check').forEach(cb => { cb.checked = false; cb.closest('.sc-card, .mt-sub')?.classList.remove('is-selected'); });
   const selectAll = document.getElementById('submissions-select-all');
   if (selectAll) selectAll.checked = false;
   updateSubmissionsBulkBar();

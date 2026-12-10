@@ -412,6 +412,67 @@ async def _tag_multiple_tries(rows: list[dict], id_key: str) -> None:
 
 MULTIPLE_TRIES_PAGE_SIZE = 10
 MULTIPLE_TRIES_MAX_PAGE_SIZE = 50
+# The Multiple tries views show only people who also did the work: task submissions across all
+# their accounts, counted together. `min_submissions=0` lists every matched group.
+MULTIPLE_TRIES_MIN_SUBMISSIONS = 2
+
+
+async def _submission_tallies(ids: list[int]) -> dict[int, dict]:
+    """{student_id: {"submitted", "approved", "pending", "rejected"}} for students with any
+    submission. One GROUP BY per 500 ids on idx_submissions_student, so it reads only these
+    students' submissions."""
+    tallies: dict[int, dict] = {}
+    for i in range(0, len(ids), 500):  # stay well under SQLite's bound-parameter limit
+        chunk = ids[i:i + 500]
+        rows = await db.fetch_all(
+            f"""SELECT student_id, status, COUNT(*) AS n FROM submissions
+                WHERE student_id IN ({','.join('?' * len(chunk))}) GROUP BY student_id, status""",
+            tuple(chunk),
+        )
+        for r in rows:
+            t = tallies.setdefault(r["student_id"], {"submitted": 0, "approved": 0, "pending": 0, "rejected": 0})
+            n = int(r["n"] or 0)
+            t["submitted"] += n
+            if r["status"] in t:
+                t[r["status"]] += n
+    return tallies
+
+
+async def _active_groups(force: bool, min_submissions: int) -> tuple[list[dict], dict[int, dict]]:
+    """Matched groups whose accounts together sent at least `min_submissions` tasks, plus the
+    per-account tallies."""
+    from services import multiple_tries_service as mt
+    groups = await mt.get_groups(force=force)
+    tallies = await _submission_tallies([sid for g in groups for sid in g["ids"]])
+    if min_submissions <= 0:
+        return groups, tallies
+    kept = [g for g in groups
+            if sum(tallies.get(i, {}).get("submitted", 0) for i in g["ids"]) >= min_submissions]
+    return kept, tallies
+
+
+_NO_TASKS = {"submitted": 0, "approved": 0, "pending": 0, "rejected": 0}
+
+
+def _members(group: dict, people: dict[int, dict], tallies: dict[int, dict]) -> list[dict]:
+    return [{**people[i], "tasks": tallies.get(i, _NO_TASKS), "matched_on": group["matched"].get(i, [])}
+            for i in group["ids"] if i in people]
+
+
+async def _people(ids: list[int]) -> dict[int, dict]:
+    """Only what the Multiple tries cards show: who, which email, where they stand."""
+    if not ids:
+        return {}
+    rows = await db.fetch_all(
+        f"""SELECT id, first_name, last_name, email, domain, status, created_at FROM students
+            WHERE id IN ({','.join('?' * len(ids))})""",
+        tuple(ids),
+    )
+    return {r["id"]: r for r in rows}
+
+
+def _group_tasks(members: list[dict]) -> dict:
+    return {k: sum(m["tasks"][k] for m in members) for k in _NO_TASKS}
 
 
 @router.get("/multiple-tries", summary="People who applied again under a different email")
@@ -419,38 +480,33 @@ async def list_multiple_tries(
     page: int = 1,
     limit: int = MULTIPLE_TRIES_PAGE_SIZE,
     fresh: bool = False,
+    min_submissions: int = MULTIPLE_TRIES_MIN_SUBMISSIONS,
     _: str = Depends(require_admin),
 ):
     """
-    Groups of applications that share a phone number, LinkedIn profile or full name but use
-    different emails, newest attempt first, `limit` groups per page. Each member comes with the
-    same fields as a student card plus `matched_on` (phone | linkedin | name_college | name).
-    Matching runs on an in-memory index (see services/multiple_tries_service.py), so a page view
-    reads only the students on that page. `fresh=true` rescans the students table first.
+    People who applied under two or more emails (sharing a phone number, LinkedIn profile or full
+    name) and sent at least `min_submissions` tasks across those accounts, newest attempt first,
+    `limit` per page. Each member carries name, email, track, status, applied date, task tallies
+    and `matched_on` (phone | linkedin | name_college | name). Matching runs on an in-memory index
+    (see services/multiple_tries_service.py), so a page view reads only the students on that page
+    plus the flagged people's submission counts. `fresh=true` rescans the students table first.
     """
-    from services import multiple_tries_service as mt
     limit = max(1, min(limit, MULTIPLE_TRIES_MAX_PAGE_SIZE))
-    groups = await mt.get_groups(force=fresh)
+    groups, tallies = await _active_groups(fresh, min_submissions)
     total = len(groups)
     total_pages = max(1, -(-total // limit))
     page = max(1, min(page, total_pages))
     chunk = groups[(page - 1) * limit: page * limit]
-
-    ids = [sid for g in chunk for sid in g["ids"]]
-    by_id: dict[int, dict] = {}
-    if ids:
-        rows = await db.fetch_all(
-            f"{_STUDENT_CARD_SELECT} WHERE s.id IN ({','.join('?' * len(ids))})", tuple(ids)
-        )
-        by_id = {r["id"]: r for r in rows}
+    people = await _people([sid for g in chunk for sid in g["ids"]])
 
     out = []
     for g in chunk:
-        members = [{**by_id[i], "matched_on": g["matched"].get(i, [])} for i in g["ids"] if i in by_id]
+        members = _members(g, people, tallies)
         emails = {(m["email"] or "").strip().lower() for m in members}
         # The index can lag behind an email change or a delete; never show a "group" of one person.
         if len(emails) >= 2:
-            out.append({"reasons": g["reasons"], "emails": len(emails), "members": members})
+            out.append({"reasons": g["reasons"], "emails": len(emails), "members": members,
+                        "tasks": _group_tasks(members)})
     return {
         "groups": out,
         "total": total,
@@ -462,10 +518,12 @@ async def list_multiple_tries(
 
 
 @router.get("/multiple-tries/summary", summary="How many multiple-try groups there are")
-async def multiple_tries_summary(_: str = Depends(require_admin)):
-    """Counts only, for the chip on the Students page. Reads at most the newly added students."""
-    from services import multiple_tries_service as mt
-    groups = await mt.get_groups()
+async def multiple_tries_summary(
+    min_submissions: int = MULTIPLE_TRIES_MIN_SUBMISSIONS,
+    _: str = Depends(require_admin),
+):
+    """Counts only, for the chip on the Students page: the same people the view lists."""
+    groups, _tallies = await _active_groups(False, min_submissions)
     return {"groups": len(groups), "people": sum(len(g["ids"]) for g in groups)}
 
 
@@ -473,15 +531,16 @@ async def multiple_tries_summary(_: str = Depends(require_admin)):
 async def multiple_tries_submissions(
     status: str | None = None,
     fresh: bool = False,
+    min_submissions: int = MULTIPLE_TRIES_MIN_SUBMISSIONS,
     _: str = Depends(require_admin),
 ):
     """
-    Task submissions from every account in a multiple-try group, grouped by person, so a review
-    can see that the same person is submitting from two accounts. Groups with no submissions
-    are left out. `status` filters submissions (pending | approved | rejected).
+    Task submissions from people who applied under two or more emails and sent at least
+    `min_submissions` tasks across them, grouped by person, so a review can see the same person
+    submitting from two accounts. `status` (pending | approved | rejected) filters the
+    submissions shown, not who qualifies; groups with nothing left after it are dropped.
     """
-    from services import multiple_tries_service as mt
-    groups = await mt.get_groups(force=fresh)
+    groups, tallies = await _active_groups(fresh, min_submissions)
     group_of = {sid: gi for gi, g in enumerate(groups) for sid in g["ids"]}
 
     subs: list[dict] = []
@@ -494,24 +553,15 @@ async def multiple_tries_submissions(
     for sub in subs:
         by_group.setdefault(group_of[sub["student_id"]], []).append(sub)
 
-    member_ids = [sid for gi in by_group for sid in groups[gi]["ids"]]
-    people: dict[int, dict] = {}
-    if member_ids:
-        rows = await db.fetch_all(
-            f"""SELECT id, first_name, last_name, email, domain, status FROM students
-                WHERE id IN ({','.join('?' * len(member_ids))})""",
-            tuple(member_ids),
-        )
-        people = {r["id"]: r for r in rows}
+    people = await _people([sid for gi in by_group for sid in groups[gi]["ids"]])
 
     # Groups whose newest submission is newest come first.
     order = sorted(by_group, key=lambda gi: str(by_group[gi][-1].get("submitted_at") or ""), reverse=True)
-    out = [{
-        "reasons": groups[gi]["reasons"],
-        "members": [{**people[i], "matched_on": groups[gi]["matched"].get(i, [])}
-                    for i in groups[gi]["ids"] if i in people],
-        "submissions": by_group[gi],
-    } for gi in order]
+    out = []
+    for gi in order:
+        members = _members(groups[gi], people, tallies)
+        out.append({"reasons": groups[gi]["reasons"], "members": members,
+                    "tasks": _group_tasks(members), "submissions": by_group[gi]})
     return {"groups": out, "count": len(subs)}
 
 

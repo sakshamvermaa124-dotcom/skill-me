@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="theme.css?v=6b34a17087">
-  <link rel="stylesheet" href="admin.css?v=a2e63d321a">
+  <link rel="stylesheet" href="admin.css?v=99d725539b">
   <script src="theme.js?v=515b2d143f" defer></script>
 </head>
 <body>
@@ -259,7 +259,7 @@
         <button type="button" class="chip" data-status="completed" aria-pressed="false" onclick="setStudentStatus('completed')">🎓 Completed</button>
         <button type="button" class="chip" data-status="dropped" aria-pressed="false" onclick="setStudentStatus('dropped')">🍂 Dropped</button>
         <button type="button" class="chip" data-status="rejected" aria-pressed="false" onclick="setStudentStatus('rejected')">✋ Not accepted</button>
-        <button type="button" class="chip" data-view="multiple" aria-pressed="false" onclick="showMultipleTries()" title="Same phone, LinkedIn or name under different emails">🔁 Multiple tries <span class="an-count" id="multi-tries-count" hidden></span></button>
+        <button type="button" class="chip" data-view="multiple" aria-pressed="false" onclick="showMultipleTries()" title="Different emails (same phone, LinkedIn or name) and 2+ tasks sent">🔁 Multiple tries <span class="an-count" id="multi-tries-count" hidden></span></button>
       </div>
 
       <!-- Bulk action bar (shown once a student is ticked) -->
@@ -517,7 +517,7 @@
 
       <div class="chip-row" id="submission-view-chips" role="group" aria-label="Which submissions">
         <button type="button" class="chip is-on" data-view="all" aria-pressed="true" onclick="setSubmissionsView('all')">All submissions</button>
-        <button type="button" class="chip" data-view="multiple" aria-pressed="false" onclick="setSubmissionsView('multiple')" title="From people who applied under more than one email">🔁 Multiple tries</button>
+        <button type="button" class="chip" data-view="multiple" aria-pressed="false" onclick="setSubmissionsView('multiple')" title="From people with 2+ emails who sent 2+ tasks">🔁 Multiple tries</button>
       </div>
 
       <!-- Bulk action bar -->
@@ -693,7 +693,7 @@
 </div>
 
 <script src="config.js?v=a6d0001538" defer></script>
-<script src="admin.js?v=757f76f2f2" defer></script>
+<script src="admin.js?v=57e8657ca6" defer></script>
 <script src="admin-email.js?v=1ed7cee67a" defer></script>
 <script src="admin-recovery.js?v=8be44ae151" defer></script>
 <script src="admin-geo.js?v=d5f0a5e3b7" defer></script>
