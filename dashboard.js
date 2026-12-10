@@ -556,7 +556,19 @@ function renderAppSwitcher(data) {
 function showUnenrolled(data) {
   const summary = (data && data.summary) || {};
   const dropped = summary.enrollment_status === 'dropped' || summary.application_status === 'dropped';
-  if (dropped) {
+  const notAccepted = !summary.enrollment_status && summary.application_status === 'rejected';
+  if (notAccepted) {
+    // An "info" mark instead of the clock: nothing is pending any more.
+    const icon = document.querySelector('#unenrolled-view .login-icon path');
+    if (icon) icon.setAttribute('d', 'M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z');
+    document.getElementById('unenrolled-title').textContent = 'Your application wasn\'t accepted';
+    const p = document.getElementById('unenrolled-text');
+    p.textContent = 'Our team reviewed your application and couldn\'t accept it. If you think this is a mistake, write to ';
+    const a = document.createElement('a');
+    a.href = 'mailto:admin@skill-me-intern.in';
+    a.textContent = 'admin@skill-me-intern.in';
+    p.append(a, '.');
+  } else if (dropped) {
     document.getElementById('unenrolled-title').textContent = 'Your internship is no longer active';
     const p = document.getElementById('unenrolled-text');
     p.textContent = 'Your enrollment was closed. If you think this is a mistake or want to be reconsidered, write to ';

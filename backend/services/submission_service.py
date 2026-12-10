@@ -241,18 +241,29 @@ class SubmissionService:
                 results.append({"submission_id": sid, "status": "error", "error": str(e)})
         return results
 
-    async def list_submissions(self, status: str | None = None) -> list[dict]:
+    async def list_submissions(self, status: str | None = None,
+                               student_ids: list[int] | None = None) -> list[dict]:
+        """Oldest first. `student_ids` limits it to those students (an indexed lookup per student,
+        so it reads only their submissions); an empty list returns nothing."""
+        if student_ids is not None and not student_ids:
+            return []
         query = """SELECT sub.*, s.first_name, s.last_name, s.email,
                           COALESCE(b.domain, s.domain) AS domain
                    FROM submissions sub
                    JOIN students s ON sub.student_id = s.id
                    LEFT JOIN batches b ON sub.batch_id = b.id"""
-        params: tuple = ()
+        conditions: list[str] = []
+        params: list = []
         if status:
-            query += " WHERE sub.status = ?"
-            params = (status,)
+            conditions.append("sub.status = ?")
+            params.append(status)
+        if student_ids is not None:
+            conditions.append(f"sub.student_id IN ({','.join('?' * len(student_ids))})")
+            params.extend(student_ids)
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
         query += " ORDER BY sub.submitted_at ASC"
-        return await db.fetch_all(query, params)
+        return await db.fetch_all(query, tuple(params))
 
 
 # Global service instance

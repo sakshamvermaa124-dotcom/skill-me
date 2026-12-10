@@ -27,13 +27,15 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 # ──────────────────────────────────────────────
 
 # applied → shortlisted → enrolled → completed, or dropped at any point.
-STUDENT_STATUSES = ("applied", "shortlisted", "enrolled", "completed", "dropped")
+# rejected = "not accepted": an application turned down before enrollment (applied/shortlisted only).
+STUDENT_STATUSES = ("applied", "shortlisted", "enrolled", "completed", "dropped", "rejected")
+NOT_ACCEPTABLE_FROM = ("applied", "shortlisted")
 STUDENTS_PAGE_SIZE = 15
 STUDENTS_MAX_PAGE_SIZE = 100
 
 
 class UpdateStudentStatusRequest(BaseModel):
-    status: str = Field(..., description="New status: applied | shortlisted | enrolled | completed | dropped")
+    status: str = Field(..., description="New status: applied | shortlisted | enrolled | completed | dropped | rejected")
 
 
 class StudentFilter(BaseModel):
@@ -295,6 +297,26 @@ def _student_conditions(status: str | None, q: str | None, country: str | None,
     return conditions, params
 
 
+# Everything one student card in the panel shows. Every subquery is an indexed lookup for that
+# one student, so the rows read grow with the page size, not with the table.
+_STUDENT_CARD_SELECT = f"""SELECT s.id, s.first_name, s.last_name, s.email, s.phone, s.country, s.github_username,
+           s.linkedin_url, s.college, s.year_of_study, s.domain, s.status,
+           s.quiz_score, s.quiz_total, s.created_at, s.updated_at,
+           (SELECT group_concat(o.domain, ', ') FROM students o
+             WHERE lower(o.email) = lower(s.email) AND o.id != s.id) AS other_domains,
+           {_CURRENT_BATCH_ID_SUBQUERY} AS batch_id,
+           CASE WHEN {_PAID_EXISTS} THEN 1 ELSE 0 END AS has_paid,
+           (SELECT p.updated_at FROM payments p
+             WHERE p.student_id = s.id AND p.status = 'paid'
+             ORDER BY p.updated_at DESC LIMIT 1) AS paid_at,
+           -- For the progress dots on each student card
+           (SELECT group_concat(DISTINCT sub.week) FROM submissions sub
+             WHERE sub.student_id = s.id AND sub.status = 'approved') AS weeks_approved,
+           (SELECT group_concat(DISTINCT sub.week) FROM submissions sub
+             WHERE sub.student_id = s.id AND sub.status = 'pending') AS weeks_pending
+    FROM students s"""
+
+
 @router.get("/students", summary="List students (server-side paginated)")
 async def list_students(
     status: str | None = None,
@@ -308,7 +330,7 @@ async def list_students(
 ):
     """
     List students, newest first, `limit` (default 15) per page.
-    - status: applied | shortlisted | enrolled | completed | dropped
+    - status: applied | shortlisted | enrolled | completed | dropped | rejected
     - q:      case-insensitive search over name, email, college and domain
     - paid:   true → alumni (have a paid certificate), false → everyone else
     - page:   1-based page number (takes precedence over offset)
@@ -319,26 +341,10 @@ async def list_students(
     offset = max(0, offset)
 
     conditions, params = _student_conditions(status, q, country, paid)
-    paid_exists = _PAID_EXISTS
     where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
 
     students, count_rows = await db.fetch_batch([(
-        f"""SELECT s.id, s.first_name, s.last_name, s.email, s.phone, s.country, s.github_username,
-                   s.linkedin_url, s.college, s.year_of_study, s.domain, s.status,
-                   s.quiz_score, s.quiz_total, s.created_at, s.updated_at,
-                   (SELECT group_concat(o.domain, ', ') FROM students o
-                     WHERE lower(o.email) = lower(s.email) AND o.id != s.id) AS other_domains,
-                   {_CURRENT_BATCH_ID_SUBQUERY} AS batch_id,
-                   CASE WHEN {paid_exists} THEN 1 ELSE 0 END AS has_paid,
-                   (SELECT p.updated_at FROM payments p
-                     WHERE p.student_id = s.id AND p.status = 'paid'
-                     ORDER BY p.updated_at DESC LIMIT 1) AS paid_at,
-                   -- For the progress dots on each student card
-                   (SELECT group_concat(DISTINCT sub.week) FROM submissions sub
-                     WHERE sub.student_id = s.id AND sub.status = 'approved') AS weeks_approved,
-                   (SELECT group_concat(DISTINCT sub.week) FROM submissions sub
-                     WHERE sub.student_id = s.id AND sub.status = 'pending') AS weeks_pending
-            FROM students s
+        f"""{_STUDENT_CARD_SELECT}
             {where}
             ORDER BY s.created_at DESC, s.id DESC
             LIMIT ? OFFSET ?""",
@@ -346,6 +352,7 @@ async def list_students(
     ), (f"SELECT COUNT(*) AS count FROM students s {where}", tuple(params))])
     total_row = count_rows[0] if count_rows else None
     total = int(total_row["count"]) if total_row and total_row["count"] is not None else 0
+    await _tag_multiple_tries(students, "id")
 
     return {
         "students": students,
@@ -384,6 +391,128 @@ async def student_status_counts(
             for action, sources in BULK_STUDENT_SOURCES.items()
         },
     }
+
+
+# ──────────────────────────────────────────────
+# Multiple tries: one person, several emails
+# ──────────────────────────────────────────────
+
+async def _tag_multiple_tries(rows: list[dict], id_key: str) -> None:
+    """Set row["multiple_tries"] for the "🔁" tag on cards. Comes from the in-memory index, so it
+    adds no per-row reads; if the index can't load, the list still loads without the tag."""
+    from services import multiple_tries_service as mt
+    try:
+        flagged = await mt.flagged_ids()
+    except Exception as e:
+        logger.warning(f"Multiple-tries tag skipped: {e}")
+        return
+    for r in rows:
+        r["multiple_tries"] = r.get(id_key) in flagged
+
+
+MULTIPLE_TRIES_PAGE_SIZE = 10
+MULTIPLE_TRIES_MAX_PAGE_SIZE = 50
+
+
+@router.get("/multiple-tries", summary="People who applied again under a different email")
+async def list_multiple_tries(
+    page: int = 1,
+    limit: int = MULTIPLE_TRIES_PAGE_SIZE,
+    fresh: bool = False,
+    _: str = Depends(require_admin),
+):
+    """
+    Groups of applications that share a phone number, LinkedIn profile or full name but use
+    different emails, newest attempt first, `limit` groups per page. Each member comes with the
+    same fields as a student card plus `matched_on` (phone | linkedin | name_college | name).
+    Matching runs on an in-memory index (see services/multiple_tries_service.py), so a page view
+    reads only the students on that page. `fresh=true` rescans the students table first.
+    """
+    from services import multiple_tries_service as mt
+    limit = max(1, min(limit, MULTIPLE_TRIES_MAX_PAGE_SIZE))
+    groups = await mt.get_groups(force=fresh)
+    total = len(groups)
+    total_pages = max(1, -(-total // limit))
+    page = max(1, min(page, total_pages))
+    chunk = groups[(page - 1) * limit: page * limit]
+
+    ids = [sid for g in chunk for sid in g["ids"]]
+    by_id: dict[int, dict] = {}
+    if ids:
+        rows = await db.fetch_all(
+            f"{_STUDENT_CARD_SELECT} WHERE s.id IN ({','.join('?' * len(ids))})", tuple(ids)
+        )
+        by_id = {r["id"]: r for r in rows}
+
+    out = []
+    for g in chunk:
+        members = [{**by_id[i], "matched_on": g["matched"].get(i, [])} for i in g["ids"] if i in by_id]
+        emails = {(m["email"] or "").strip().lower() for m in members}
+        # The index can lag behind an email change or a delete; never show a "group" of one person.
+        if len(emails) >= 2:
+            out.append({"reasons": g["reasons"], "emails": len(emails), "members": members})
+    return {
+        "groups": out,
+        "total": total,
+        "people": sum(len(g["ids"]) for g in groups),
+        "limit": limit,
+        "page": page,
+        "total_pages": total_pages,
+    }
+
+
+@router.get("/multiple-tries/summary", summary="How many multiple-try groups there are")
+async def multiple_tries_summary(_: str = Depends(require_admin)):
+    """Counts only, for the chip on the Students page. Reads at most the newly added students."""
+    from services import multiple_tries_service as mt
+    groups = await mt.get_groups()
+    return {"groups": len(groups), "people": sum(len(g["ids"]) for g in groups)}
+
+
+@router.get("/multiple-tries/submissions", summary="Submissions from people with multiple tries")
+async def multiple_tries_submissions(
+    status: str | None = None,
+    fresh: bool = False,
+    _: str = Depends(require_admin),
+):
+    """
+    Task submissions from every account in a multiple-try group, grouped by person, so a review
+    can see that the same person is submitting from two accounts. Groups with no submissions
+    are left out. `status` filters submissions (pending | approved | rejected).
+    """
+    from services import multiple_tries_service as mt
+    groups = await mt.get_groups(force=fresh)
+    group_of = {sid: gi for gi, g in enumerate(groups) for sid in g["ids"]}
+
+    subs: list[dict] = []
+    ids = list(group_of)
+    for i in range(0, len(ids), 500):  # stay well under SQLite's bound-parameter limit
+        subs += await submission_service.list_submissions(status=status or None, student_ids=ids[i:i + 500])
+    subs.sort(key=lambda r: str(r.get("submitted_at") or ""))
+
+    by_group: dict[int, list[dict]] = {}
+    for sub in subs:
+        by_group.setdefault(group_of[sub["student_id"]], []).append(sub)
+
+    member_ids = [sid for gi in by_group for sid in groups[gi]["ids"]]
+    people: dict[int, dict] = {}
+    if member_ids:
+        rows = await db.fetch_all(
+            f"""SELECT id, first_name, last_name, email, domain, status FROM students
+                WHERE id IN ({','.join('?' * len(member_ids))})""",
+            tuple(member_ids),
+        )
+        people = {r["id"]: r for r in rows}
+
+    # Groups whose newest submission is newest come first.
+    order = sorted(by_group, key=lambda gi: str(by_group[gi][-1].get("submitted_at") or ""), reverse=True)
+    out = [{
+        "reasons": groups[gi]["reasons"],
+        "members": [{**people[i], "matched_on": groups[gi]["matched"].get(i, [])}
+                    for i in groups[gi]["ids"] if i in people],
+        "submissions": by_group[gi],
+    } for gi in order]
+    return {"groups": out, "count": len(subs)}
 
 
 @router.get("/students/{student_id}", summary="Get student details")
@@ -507,6 +636,8 @@ async def bulk_update_student_status(
 async def _apply_student_status(student: dict, new_status: str, background_tasks: BackgroundTasks) -> dict:
     """Move one student to `new_status` (already validated) and queue lifecycle emails.
     `student` needs id, first_name, last_name, email, domain, status. Raises HTTPException."""
+    if new_status == "rejected":
+        return await _not_accept(student, background_tasks)
     student_id = student["id"]
     active = await enrollment_service.get_current_enrollment(student_id, include_dropped=False)
 
@@ -525,10 +656,19 @@ async def _apply_student_status(student: dict, new_status: str, background_tasks
             detail="Student is already enrolled. Drop them first if you need to move them back.",
         )
 
-    await db.execute(
-        "UPDATE students SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    # "Not accepted" is only reversed by enrolling (the Enroll button). A page opened before the
+    # decision must not quietly move it to shortlisted/applied/dropped and send a contradicting
+    # email, so the change is conditional and atomic, like _not_accept.
+    changed = await db.execute_count(
+        "UPDATE students SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status != 'rejected'",
         (new_status, student_id),
     )
+    if not changed:
+        raise HTTPException(
+            status_code=409,
+            detail="This application was marked not accepted. To reverse that, enroll the student; "
+                   "otherwise refresh the page.",
+        )
 
     if new_status == "shortlisted" and student["status"] != "shortlisted":
         await _queue_email(
@@ -545,6 +685,42 @@ async def _apply_student_status(student: dict, new_status: str, background_tasks
             logger.info(f"Dropped student {student_id} ({dropped} enrollment(s) deactivated)")
 
     return {"status": "updated", "student_id": student_id, "new_status": new_status}
+
+
+async def _not_accept(student: dict, background_tasks: BackgroundTasks) -> dict:
+    """Turn down an application that is still under review, and email the applicant once.
+
+    One conditional UPDATE does the check and the change together, so it is safe against races:
+    if two admins click at once, or the student is enrolled a moment earlier, only a request that
+    really moved the row from applied/shortlisted to rejected sends the email."""
+    student_id = student["id"]
+    changed = await db.execute_count(
+        f"""UPDATE students SET status = 'rejected', updated_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND status IN ({','.join('?' * len(NOT_ACCEPTABLE_FROM))})
+              AND NOT EXISTS (SELECT 1 FROM enrollments e
+                              WHERE e.student_id = students.id AND e.status != 'dropped')""",
+        (student_id, *NOT_ACCEPTABLE_FROM),
+    )
+    if not changed:
+        now = await db.fetch_one("SELECT status FROM students WHERE id = ?", (student_id,))
+        current = (now or {}).get("status")
+        if current == "rejected":  # already not accepted (a double click, another admin): no second email
+            return {"status": "updated", "student_id": student_id, "new_status": "rejected", "already": True}
+        raise HTTPException(
+            status_code=409,
+            detail="Only an application still under review (applied or shortlisted) can be marked not accepted. "
+                   f"This student is now {current or 'gone'}; refresh the page.",
+        )
+    await _queue_email(
+        background_tasks,
+        email_service.send_application_rejected,
+        first_name=student["first_name"],
+        last_name=student["last_name"],
+        email=student["email"],
+        domain=student.get("domain") or "open-source",
+        student_id=student_id,
+    )
+    return {"status": "updated", "student_id": student_id, "new_status": "rejected"}
 
 
 @router.delete("/students/{student_id}", summary="Delete student and all associated records")
@@ -621,6 +797,8 @@ async def delete_student(student_id: int, force: bool = False, _: str = Depends(
             pass
 
         await db.execute("DELETE FROM students WHERE id = ?", (student_id,))
+        from services import multiple_tries_service
+        multiple_tries_service.forget(student_id)
         # Name-change history is per person (email): drop it once their last application is gone.
         await db.execute(
             "DELETE FROM name_changes WHERE email = LOWER(?) AND NOT EXISTS (SELECT 1 FROM students WHERE LOWER(email) = LOWER(?))",
@@ -651,6 +829,7 @@ async def list_submissions(status: str | None = None, _: str = Depends(require_a
     (pending | approved | rejected). Defaults to all if omitted.
     """
     submissions = await submission_service.list_submissions(status=status)
+    await _tag_multiple_tries(submissions, "student_id")
     return {"count": len(submissions), "submissions": submissions}
 
 
@@ -1414,6 +1593,11 @@ async def set_student_test_flag(student_id: int, req: TestFlagRequest, _: str = 
         raise HTTPException(status_code=404, detail="Student not found")
     await db.execute("UPDATE students SET is_test = ? WHERE id = ?", (1 if req.is_test else 0, student_id))
     _invalidate_analytics()
+    from services import multiple_tries_service
+    if req.is_test:
+        multiple_tries_service.forget(student_id)  # test accounts are never matched
+    else:
+        multiple_tries_service.invalidate(student_id)  # rare: rebuild once so it's matched again
     return {"student_id": student_id, "is_test": req.is_test}
 
 

@@ -22,7 +22,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300..800&family=Geist+Mono:wght@400..600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="theme.css?v=6b34a17087">
-  <link rel="stylesheet" href="admin.css?v=38bacadbbc">
+  <link rel="stylesheet" href="admin.css?v=a2e63d321a">
   <script src="theme.js?v=515b2d143f" defer></script>
 </head>
 <body>
@@ -244,7 +244,7 @@
           <option value="50">50 / page</option>
           <option value="100">100 / page</option>
         </select>
-        <button class="btn btn-ghost btn-sm" onclick="loadStudents()" aria-label="Refresh students">
+        <button class="btn btn-ghost btn-sm" onclick="refreshStudentsList()" aria-label="Refresh students">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14">
             <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
           </svg>
@@ -258,6 +258,8 @@
         <button type="button" class="chip" data-status="enrolled" aria-pressed="false" onclick="setStudentStatus('enrolled')">🎒 Enrolled</button>
         <button type="button" class="chip" data-status="completed" aria-pressed="false" onclick="setStudentStatus('completed')">🎓 Completed</button>
         <button type="button" class="chip" data-status="dropped" aria-pressed="false" onclick="setStudentStatus('dropped')">🍂 Dropped</button>
+        <button type="button" class="chip" data-status="rejected" aria-pressed="false" onclick="setStudentStatus('rejected')">✋ Not accepted</button>
+        <button type="button" class="chip" data-view="multiple" aria-pressed="false" onclick="showMultipleTries()" title="Same phone, LinkedIn or name under different emails">🔁 Multiple tries <span class="an-count" id="multi-tries-count" hidden></span></button>
       </div>
 
       <!-- Bulk action bar (shown once a student is ticked) -->
@@ -473,6 +475,7 @@
               <option value="">All Types</option>
               <option value="application_confirmation">Application Received</option>
               <option value="shortlisted">Shortlisted</option>
+              <option value="application_rejected">Not Accepted</option>
               <option value="offer_letter">Offer Letter</option>
               <option value="weekly_tasks">Weekly Tasks</option>
               <option value="certificate_ready">Certificate Ready</option>
@@ -510,6 +513,11 @@
             <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
           </svg>
         </button>
+      </div>
+
+      <div class="chip-row" id="submission-view-chips" role="group" aria-label="Which submissions">
+        <button type="button" class="chip is-on" data-view="all" aria-pressed="true" onclick="setSubmissionsView('all')">All submissions</button>
+        <button type="button" class="chip" data-view="multiple" aria-pressed="false" onclick="setSubmissionsView('multiple')" title="From people who applied under more than one email">🔁 Multiple tries</button>
       </div>
 
       <!-- Bulk action bar -->
@@ -685,14 +693,14 @@
 </div>
 
 <script src="config.js?v=a6d0001538" defer></script>
-<script src="admin.js?v=56df9814a8" defer></script>
-<script src="admin-email.js?v=e44d8a1f69" defer></script>
+<script src="admin.js?v=757f76f2f2" defer></script>
+<script src="admin-email.js?v=1ed7cee67a" defer></script>
 <script src="admin-recovery.js?v=8be44ae151" defer></script>
-<script src="admin-geo.js?v=ad65a779fe" defer></script>
+<script src="admin-geo.js?v=d5f0a5e3b7" defer></script>
 <script src="admin-analytics.js?v=139215f89e" defer></script>
 <script src="admin-website.js?v=04cc510f6a" defer></script>
 <script src="admin-sources.js?v=83e2bd88fe" defer></script>
-<script src="admin-student.js?v=df58f21778" defer></script>
+<script src="admin-student.js?v=6055f0dd8f" defer></script>
 </body>
 </html>
 

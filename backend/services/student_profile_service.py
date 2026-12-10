@@ -121,6 +121,8 @@ def _stages(s: dict, weeks: list[dict]) -> list[dict]:
 def _next_step(s: dict, stages: list[dict], weeks: list[dict], now: datetime) -> dict:
     if s["student_status"] == "dropped" or s["is_dropped"]:
         return {"key": "dropped", "label": "Dropped", "tone": "danger", "since": None, "days": None}
+    if s["student_status"] == "rejected":
+        return {"key": "rejected", "label": "Not accepted", "tone": "danger", "since": None, "days": None}
     by_key = {st["key"]: st for st in stages}
     if s["has_paid"] and s["has_cert"]:
         # The certificate needs 3 of 4 weeks, so a missing Week 4 after paying is not a blocker.

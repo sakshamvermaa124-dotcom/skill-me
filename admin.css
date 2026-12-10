@@ -880,6 +880,25 @@ tr.an-click:hover td { background: var(--surface-2); }
   max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .sc-tag.is-track { background: var(--accent-wash); border-color: var(--accent-line); color: var(--accent-text); }
+.sc-tag.is-multi { background: var(--warn-wash); border-color: var(--warn-line); color: var(--warn); }
+.sc-email.is-match { color: var(--warn); font-weight: 600; }
+
+/* Multiple tries: a header row per person, spanning the card grid */
+.mt-group-head {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-top: 10px; padding: 10px 14px; border-radius: var(--soft-r);
+  background: var(--warn-wash); border: 1px solid var(--warn-line);
+}
+.mt-group-head:first-child { margin-top: 0; }
+.mt-group-title { font-weight: 700; font-size: 0.86rem; color: var(--text); margin-right: 4px; }
+.mt-weak { font-size: 0.76rem; color: var(--text-2); font-style: italic; }
+.mt-group-people { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+.mt-person {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-md);
+  border: 1px solid var(--line); background: var(--surface); font: inherit; font-size: 0.8rem; color: var(--text-2); cursor: pointer;
+}
+.mt-person:hover { border-color: var(--line-strong); color: var(--text); }
+.mt-person strong { color: var(--text); font-weight: 650; }
 .sc-week { flex-shrink: 0; padding: 5px 12px; border-radius: 12px; background: var(--info-wash); color: var(--info); font-weight: 700; font-size: 0.8rem; }
 .sc-progress { display: flex; align-items: center; gap: 10px; font-size: 0.76rem; color: var(--text-2); font-weight: 600; }
 .sc-dots { display: inline-flex; gap: 5px; }

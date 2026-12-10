@@ -185,6 +185,7 @@
       if (![...sel.options].some(o => o.value === iso)) sel.add(new Option(iso, iso));
       sel.value = iso;
     }
+    if (typeof setMultipleTriesMode === "function") setMultipleTriesMode(false); // a country filter belongs to the normal list
     if (typeof studentsState !== "undefined") { studentsState.country = iso; studentsState.status = ''; studentsState.page = 1; }
     const st = document.getElementById('status-filter');
     if (st) st.value = '';

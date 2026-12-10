@@ -105,6 +105,9 @@ class TestDatabase:
     async def execute(self, query: str, params: tuple = ()):
         self._execute_sql(query, params)
 
+    async def execute_count(self, query: str, params: tuple = ()) -> int:
+        return max(0, self._execute_sql(query, params).rowcount or 0)
+
     async def fetch_one(self, query: str, params: tuple = ()) -> dict | None:
         cursor = self._conn.execute(query, params)
         row = cursor.fetchone()
@@ -233,6 +236,7 @@ def mock_email_service():
     mock = MagicMock()
     mock.send_application_confirmation = AsyncMock(return_value=True)
     mock.send_shortlist_notification = AsyncMock(return_value=True)
+    mock.send_application_rejected = AsyncMock(return_value=True)
     mock.send_offer_letter = AsyncMock(return_value=True)
     mock.send_certificate_ready = AsyncMock(return_value=True)
     mock.send_submission_feedback = AsyncMock(return_value=True)
@@ -264,6 +268,8 @@ def _reset_db():
     _admin_routes._analytics_cache.update(at=0.0, data=None)  # 60s cache must not leak between tests
     from routes import students as _student_routes
     _student_routes._public_cache.clear()  # 5-min homepage feed cache, same reason
+    from services import multiple_tries_service as _mt
+    _mt.reset()  # in-memory matching index, same reason
     yield
 
 
@@ -327,6 +333,7 @@ async def client() -> AsyncGenerator[httpx.AsyncClient, None]:
         patch("routes.portfolio.db", test_db),
         patch("services.auth_service.db", test_db),
         patch("services.enrollment_service.db", test_db),
+        patch("services.multiple_tries_service.db", test_db),
         patch("services.urgent_request_service.db", test_db),
         patch("services.change_request_service.db", test_db),
         patch("routes.tasks.db", test_db),

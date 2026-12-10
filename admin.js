@@ -240,6 +240,14 @@ function statusBadge(status) {
   const s = esc(status);
   return `<span class="badge badge-${s}">${s}</span>`;
 }
+// A student's status: 'rejected' on an application reads "not accepted" (a rejected submission keeps "rejected").
+const STUDENT_STATUS_LABEL = { rejected: 'not accepted' };
+function studentStatusBadge(status) {
+  return `<span class="badge badge-${esc(status)}">${esc(STUDENT_STATUS_LABEL[status] || status)}</span>`;
+}
+// Why applications were grouped as one person (services/multiple_tries_service.py REASONS).
+const MULTI_REASON = { phone: '📞 Same phone', linkedin: '🔗 Same LinkedIn', name_college: '🪪 Same name + college', name: '🪪 Same name' };
+const multiReasonTags = reasons => (reasons || []).map(r => `<span class="sc-tag is-multi">${esc(MULTI_REASON[r] || r)}</span>`).join('');
 
 // ─── FORMAT DATE ───
 // The DB stores UTC without a zone ("2026-12-03 20:00:00"). Browsers read that as LOCAL time,
@@ -303,8 +311,11 @@ function cardActions(s, { journey = true } = {}) {
   if (s.status === 'applied') {
     b.push(`<button class="pill-btn is-accent" onclick="event.stopPropagation();updateStatus(${Number(s.id)},'shortlisted', this)">⭐ Shortlist</button>`);
   }
-  if (['applied', 'shortlisted', 'dropped'].includes(s.status) && !s.has_paid) {
+  if (['applied', 'shortlisted', 'dropped', 'rejected'].includes(s.status) && !s.has_paid) {
     b.push(`<button class="pill-btn is-ok" onclick="event.stopPropagation();enrollStudent(${Number(s.id)}, ${name}, this)">${s.status === 'dropped' ? '↺ Re-enroll' : '🎉 Enroll'}</button>`);
+  }
+  if (['applied', 'shortlisted'].includes(s.status)) {
+    b.push(`<button class="pill-btn is-danger" onclick="event.stopPropagation();notAcceptStudent(${Number(s.id)}, ${name}, ${jsArg(s.email)}, this)">✋ Not accept</button>`);
   }
   if (journey) b.push(`<button class="pill-btn is-soft" onclick="event.stopPropagation();openStudent(${Number(s.id)})">Journey →</button>`);
   return b.join('');
@@ -320,7 +331,13 @@ function studentCard(s, { selectable = true, alumni = false } = {}) {
     `<span class="sc-tag is-track">${esc(s.domain || 'No track')}</span>`,
     s.quiz_total ? `<span class="sc-tag" title="Screening quiz score">🧠 ${esc(s.quiz_score)}/${esc(s.quiz_total)}</span>` : '',
     s.other_domains ? `<span class="sc-tag" title="Same email, other tracks">＋ ${esc(s.other_domains)}</span>` : '',
+    s.matched_on ? multiReasonTags(s.matched_on)
+      : s.multiple_tries ? `<span class="sc-tag is-multi" title="Also applied under another email: see Multiple tries">🔁 Multiple tries</span>` : '',
   ].join('');
+  const contact = s.matched_on ? [
+    s.phone ? `<div class="sc-email${s.matched_on.includes('phone') ? ' is-match' : ''}">📞 ${esc(s.phone)}</div>` : '',
+    s.linkedin_url ? `<div class="sc-email${s.matched_on.includes('linkedin') ? ' is-match' : ''}" title="${esc(s.linkedin_url)}">🔗 ${esc(s.linkedin_url)}</div>` : '',
+  ].join('') : '';
   const progress = enrolled ? `
       <div class="sc-progress">
         ${weekDots(s.weeks_approved, s.weeks_pending)}
@@ -338,9 +355,10 @@ function studentCard(s, { selectable = true, alumni = false } = {}) {
           <button type="button" class="sc-name" onclick="event.stopPropagation();openStudent(${id})">${esc(full || '—')}</button>
           <div class="sc-sub">${s.country && window.geoFlag ? geoFlag(s.country, 14) : ''}${sub || '<span class="sc-muted">No college given</span>'}</div>
         </div>
-        ${alumni ? '<span class="badge badge-completed">alumni</span>' : statusBadge(s.status)}
+        ${alumni ? '<span class="badge badge-completed">alumni</span>' : studentStatusBadge(s.status)}
       </div>
       <div class="sc-email" title="${esc(s.email)}">✉️ ${esc(s.email)}</div>
+      ${contact}
       <div class="sc-tags">${tags}</div>
       ${progress}
       <div class="sc-foot">
@@ -631,7 +649,9 @@ let _studentsReq = 0;
 async function loadStudents(silent = false) {
   const tbody = document.getElementById('students-grid');
   if (!tbody) return;
+  if (multiTriesState.on) return loadMultipleTries(silent);
   syncStatusChips();
+  loadMultipleTriesCount();
   if (!silent) tbody.innerHTML = LOADING_CARDS;
   const sizeSel = document.getElementById('students-page-size');
   if (sizeSel) sizeSel.value = String(studentsState.limit);
@@ -642,7 +662,7 @@ async function loadStudents(silent = false) {
   if (studentsState.country) params.set('country', studentsState.country);
   try {
     const data = await api(`/api/admin/students?${params}`);
-    if (reqId !== _studentsReq) return; // a newer search/page request superseded this one
+    if (reqId !== _studentsReq || multiTriesState.on) return; // superseded, or the view switched to Multiple tries
     studentsState.total = data.total || 0;
     studentsState.totalPages = data.total_pages || 1;
     // Deleting the last row of the last page — step back instead of showing an empty page
@@ -654,7 +674,7 @@ async function loadStudents(silent = false) {
     renderStudents(allStudents);
     renderPager('students-pagination', studentsState, 'goToStudentsPage');
   } catch(e) {
-    if (reqId !== _studentsReq) return;
+    if (reqId !== _studentsReq || multiTriesState.on) return;
     if (!silent) tbody.innerHTML = emptyCards('⚠️', esc(e.message));
   }
 }
@@ -682,7 +702,14 @@ function filterStudents() {
   _debouncedStudentSearch();
 }
 
+function refreshStudentsList() {
+  // In Multiple tries, Refresh also rescans the students table, to pick up edited phones/LinkedIn/names.
+  if (multiTriesState.on) return loadMultipleTries(false, true);
+  loadStudents();
+}
+
 function showStudentsWithStatus(status) {
+  setMultipleTriesMode(false);
   const sel = document.getElementById('status-filter');
   if (sel) sel.value = status;
   const cf = document.getElementById('country-filter');
@@ -717,15 +744,105 @@ function renderStudents(students) {
 function setStudentStatus(status) {
   const el = document.getElementById('status-filter');
   if (el) el.value = status;
+  setMultipleTriesMode(false);
   filterStudents();
 }
 function syncStatusChips() {
   const cur = document.getElementById('status-filter')?.value || '';
   document.querySelectorAll('#student-status-chips .chip').forEach(c => {
-    const on = (c.dataset.status || '') === cur;
+    const on = c.dataset.view === 'multiple' ? multiTriesState.on : !multiTriesState.on && (c.dataset.status || '') === cur;
     c.classList.toggle('is-on', on);
     c.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
+}
+
+// ─── STUDENTS: MULTIPLE TRIES ───
+// One person applying again under another email: groups that share a phone, LinkedIn or full name.
+// The server matches from an in-memory index, so a page here reads only the students shown.
+const multiTriesState = { on: false, page: 1, total: 0, totalPages: 1, limit: 10 };
+let _multiReq = 0;
+
+function setMultipleTriesMode(on) {
+  multiTriesState.on = on;
+  // Search, country, page size and bulk selection belong to the normal list.
+  ['student-search', 'country-filter', 'students-page-size'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = on ? 'none' : '';
+  });
+  const selectAll = document.getElementById('students-select-all')?.closest('label');
+  if (selectAll) selectAll.style.display = on ? 'none' : '';
+}
+
+function showMultipleTries() {
+  clearStudentSelection();
+  setMultipleTriesMode(true);
+  multiTriesState.page = 1;
+  loadStudents();
+}
+
+function setMultipleTriesCount(n) {
+  const el = document.getElementById('multi-tries-count');
+  if (!el) return;
+  el.textContent = n ? String(n) : '';
+  el.hidden = !n;
+}
+
+let _multiCountAt = 0;
+async function loadMultipleTriesCount() {
+  if (Date.now() - _multiCountAt < 60000) return; // the server only looks for new applicants once a minute
+  _multiCountAt = Date.now();
+  try {
+    const data = await api('/api/admin/multiple-tries/summary');
+    setMultipleTriesCount(data.groups || 0);
+  } catch (e) { /* the chip just shows no number */ }
+}
+
+async function loadMultipleTries(silent = false, fresh = false) {
+  const grid = document.getElementById('students-grid');
+  syncStatusChips();
+  if (!silent) grid.innerHTML = LOADING_CARDS;
+  const reqId = ++_multiReq;
+  const params = new URLSearchParams({ page: multiTriesState.page, limit: multiTriesState.limit });
+  if (fresh) params.set('fresh', 'true');
+  try {
+    const data = await api(`/api/admin/multiple-tries?${params}`);
+    if (reqId !== _multiReq || !multiTriesState.on) return;
+    multiTriesState.total = data.total || 0;
+    multiTriesState.totalPages = data.total_pages || 1;
+    multiTriesState.page = data.page || 1;
+    setMultipleTriesCount(multiTriesState.total);
+    allStudents = (data.groups || []).flatMap(g => g.members);
+    const count = document.getElementById('students-count');
+    if (count) count.textContent = multiTriesState.total
+      ? `${multiTriesState.total} ${multiTriesState.total === 1 ? 'person' : 'people'} · ${data.people} applications · newest first` : '';
+    grid.innerHTML = (data.groups || []).length
+      ? data.groups.map(multiGroupHTML).join('')
+      : emptyCards('✨', 'No one has applied again under a different email.');
+    renderPager('students-pagination', multiTriesState, 'goToMultipleTriesPage');
+  } catch (e) {
+    if (reqId !== _multiReq || !multiTriesState.on) return;
+    if (!silent) grid.innerHTML = emptyCards('⚠️', esc(e.message));
+  }
+}
+
+// Only a shared name (no phone, LinkedIn or college): common names collide, so say so.
+const isWeakMatch = reasons => (reasons || []).length > 0 && reasons.every(r => r === 'name');
+const WEAK_NOTE = '<span class="mt-weak">Name only: could be two different people. Check before acting.</span>';
+
+function multiGroupHTML(g) {
+  const emails = new Set(g.members.map(m => String(m.email || '').toLowerCase())).size;
+  return `
+    <div class="mt-group-head">
+      <span class="mt-group-title">🔁 ${emails} emails · ${g.members.length} application${g.members.length === 1 ? '' : 's'}</span>
+      ${multiReasonTags(g.reasons)}
+      ${isWeakMatch(g.reasons) ? WEAK_NOTE : ''}
+    </div>
+    ${g.members.map(m => studentCard(m, { selectable: false })).join('')}`;
+}
+
+function goToMultipleTriesPage(page) {
+  multiTriesState.page = Math.max(1, Math.min(page, multiTriesState.totalPages || 1));
+  loadMultipleTries();
 }
 
 // ─── STUDENTS: BULK SELECTION & ACTIONS ───
@@ -740,7 +857,7 @@ const BULK_STUDENT_LABELS = {
   enrolled:    { verb: 'Enroll',    ing: 'Enrolling',    done: 'Enrolled',    email: 'an offer letter' },
   dropped:     { verb: 'Drop',      ing: 'Dropping',     done: 'Dropped',     email: null },
 };
-const STUDENT_STATUS_ORDER = ['applied', 'shortlisted', 'enrolled', 'completed', 'dropped'];
+const STUDENT_STATUS_ORDER = ['applied', 'shortlisted', 'enrolled', 'completed', 'dropped', 'rejected'];
 
 function toggleStudentSelected(id, checked) {
   if (studentsAllMatching) {
@@ -854,7 +971,7 @@ function updateStudentsBulkBar() {
   if (breakdownEl) {
     breakdownEl.textContent = summary
       ? STUDENT_STATUS_ORDER.filter(st => summary.byStatus[st])
-          .map(st => `${summary.byStatus[st].toLocaleString()} ${st}`).join(' · ')
+          .map(st => `${summary.byStatus[st].toLocaleString()} ${STUDENT_STATUS_LABEL[st] || st}`).join(' · ')
       : '';
   }
 
@@ -918,7 +1035,7 @@ async function bulkStudentAction(target) {
 
   let msg = `${L.verb} ${who}?`;
   const from = sources.filter(st => summary.byStatus[st])
-    .map(st => `${summary.byStatus[st].toLocaleString()} ${st}`).join(', ');
+    .map(st => `${summary.byStatus[st].toLocaleString()} ${STUDENT_STATUS_LABEL[st] || st}`).join(', ');
   if (from) msg += `\n(${from})`;
   if (skip) msg += `\n\n${skip.toLocaleString()} other selected student${skip !== 1 ? 's are' : ' is'} not eligible and will be left as ${skip !== 1 ? 'they are' : 'is'}.`;
   if (L.email) {
@@ -1157,6 +1274,22 @@ async function updateStatus(studentId, newStatus, btn) {
   }
 }
 
+async function notAcceptStudent(studentId, name, email, btn) {
+  if (!confirm(`Mark ${name}'s application as NOT ACCEPTED?\n\nAn email telling them their application wasn't accepted goes to ${email}. It can't be unsent.\n\nYou can still enroll them later if you change your mind.`)) return;
+  const restore = setBusy(btn, 'Saving...');
+  try {
+    const data = await api(`/api/admin/students/${studentId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: 'rejected' })
+    });
+    toast(data && data.already ? `${name} was already marked not accepted. No second email was sent.` : `${name}: not accepted. Email is on its way.`);
+    refreshStudentViews();
+  } catch(e) {
+    toast(e.message, 'error');
+    restore();
+  }
+}
+
 async function dropStudent(studentId, name, btn) {
   if (!confirm(`Drop ${name}?\n\nTheir progress, payments and certificates are kept — you can re-enroll them later and they will continue where they left off.`)) return;
   return updateStatus(studentId, 'dropped', btn);
@@ -1300,7 +1433,7 @@ function renderEmailDirectory(students) {
     const stat = (label, n, tone) => `<div class="sc-mini ${n ? `is-${tone}` : ''}"><b>${Number(n) || 0}</b><span>${label}</span></div>`;
     return `
     <article class="sc-card"${cardOpen(s.id)}>
-      ${personTop(full, s.id, esc(s.email), statusBadge(s.status))}
+      ${personTop(full, s.id, esc(s.email), studentStatusBadge(s.status))}
       <div class="sc-tags"><span class="sc-tag is-track">${esc(s.domain || '—')}</span></div>
       <div class="sc-minis">${stat('emails', s.emails_sent, 'ok')}${stat('failed', s.emails_failed, 'warn')}${stat('bounced', s.emails_bounced, 'danger')}</div>
       <div class="sc-foot"><span class="sc-when">${s.last_email_type ? `Last: ${esc(s.last_email_type)} · ${fmtDate(s.last_email_at)}` : 'No emails yet'}</span>
@@ -1420,17 +1553,37 @@ let allSubmissions = [];
 let selectedSubmissionIds = new Set();
 let allUrgentRequests = [];
 
+// Submissions page view: 'all' (the review queue) or 'multiple' (grouped by person, see Multiple tries).
+let submissionsView = 'all';
+let multiSubGroups = [];
+
+function setSubmissionsView(view) {
+  submissionsView = view === 'multiple' ? 'multiple' : 'all';
+  document.querySelectorAll('#submission-view-chips .chip').forEach(c => {
+    const on = c.dataset.view === submissionsView;
+    c.classList.toggle('is-on', on);
+    c.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  loadSubmissions();
+}
+
 async function loadSubmissions() {
   const grid = document.getElementById('submissions-grid');
   if (!grid) return;
   grid.innerHTML = LOADING_CARDS;
   selectedSubmissionIds.clear();
   updateSubmissionsBulkBar();
-  const status = document.getElementById('submission-status-filter')?.value || 'pending';
+  const status = document.getElementById('submission-status-filter')?.value || '';
   try {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
-    const data = await api(`/api/admin/submissions${qs}`);
-    allSubmissions = data.submissions || [];
+    if (submissionsView === 'multiple') {
+      const data = await api(`/api/admin/multiple-tries/submissions${qs}`);
+      multiSubGroups = data.groups || [];
+      allSubmissions = multiSubGroups.flatMap(g => g.submissions);
+    } else {
+      const data = await api(`/api/admin/submissions${qs}`);
+      allSubmissions = data.submissions || [];
+    }
     renderSubmissions(allSubmissions);
   } catch(e) {
     grid.innerHTML = emptyCards('⚠️', esc(e.message));
@@ -1440,13 +1593,46 @@ async function loadSubmissions() {
 function renderSubmissions(submissions) {
   const grid = document.getElementById('submissions-grid');
   if (!grid) return;
+  if (submissionsView === 'multiple') return renderMultiSubmissions(submissions);
   const count = document.getElementById('submissions-count');
   if (count) count.textContent = submissions.length ? `${submissions.length} submission${submissions.length === 1 ? '' : 's'} · oldest first` : '';
   if (!submissions.length) {
     grid.innerHTML = emptyCards('🌿', 'Nothing here. All caught up!');
     return;
   }
-  grid.innerHTML = submissions.map(s => {
+  grid.innerHTML = submissions.map(submissionCard).join('');
+}
+
+// Grouped by person: who the accounts are, why they were matched, then each account's submissions.
+function renderMultiSubmissions(submissions) {
+  const grid = document.getElementById('submissions-grid');
+  const keep = new Set(submissions.map(s => s.id));
+  const groups = multiSubGroups
+    .map(g => ({ ...g, submissions: g.submissions.filter(s => keep.has(s.id)) }))
+    .filter(g => g.submissions.length);
+  const count = document.getElementById('submissions-count');
+  if (count) count.textContent = submissions.length
+    ? `${submissions.length} submission${submissions.length === 1 ? '' : 's'} from ${groups.length} ${groups.length === 1 ? 'person' : 'people'} with multiple tries` : '';
+  if (!groups.length) {
+    grid.innerHTML = emptyCards('✨', 'No submissions from people who applied under more than one email.');
+    return;
+  }
+  grid.innerHTML = groups.map(g => `
+    <div class="mt-group-head">
+      <span class="mt-group-title">🔁 Same person?</span>
+      ${multiReasonTags(g.reasons)}
+      ${isWeakMatch(g.reasons) ? WEAK_NOTE : ''}
+      <div class="mt-group-people">${g.members.map(m => `
+        <button type="button" class="mt-person" onclick="openStudent(${Number(m.id)})">
+          <strong>${esc(`${m.first_name || ''} ${m.last_name || ''}`.trim() || '—')}</strong>
+          <span>${esc(m.email || '')}</span>
+          ${studentStatusBadge(m.status)}
+        </button>`).join('')}</div>
+    </div>
+    ${g.submissions.map(submissionCard).join('')}`).join('');
+}
+
+function submissionCard(s) {
     const full = `${s.first_name || ''} ${s.last_name || ''}`.trim();
     const url = safeUrl(s.linkedin_url);
     const pending = s.status === 'pending';
@@ -1467,6 +1653,7 @@ function renderSubmissions(submissions) {
       <div class="sc-tags">
         ${statusBadge(s.status)}
         ${Number(s.attempts) > 1 ? `<span class="sc-tag" title="Resubmitted after a rejection">🔁 Attempt ${Number(s.attempts)}</span>` : ''}
+        ${s.multiple_tries && submissionsView !== 'multiple' ? `<span class="sc-tag is-multi" title="This person also applied under another email: see Multiple tries">👥 Multiple tries</span>` : ''}
         ${s.admin_note && !pending ? `<span class="sc-tag" title="${esc(s.admin_note)}">📝 Note</span>` : ''}
       </div>
       <div class="sc-foot">
@@ -1479,7 +1666,6 @@ function renderSubmissions(submissions) {
         </div>
       </div>
     </article>`;
-  }).join('');
 }
 
 function toggleSubmissionSelected(id, checked) {
@@ -1526,7 +1712,7 @@ function updateSubmissionsBulkBar() {
 // After a single review, update just that row — no full reload, so scroll position and the
 // rest of the selection survive while working down a long queue.
 function markSubmissionReviewed(id, status) {
-  const filter = document.getElementById('submission-status-filter')?.value || 'pending';
+  const filter = document.getElementById('submission-status-filter')?.value || '';
   selectedSubmissionIds.delete(id);
   if (filter && filter !== status) {
     allSubmissions = allSubmissions.filter(s => s.id !== id);

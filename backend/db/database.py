@@ -469,8 +469,9 @@ class Database:
             return {"type": "null"}
         return {"type": "text", "value": str(p)}
 
-    def _run_turso_batch(self, queries: list[tuple[str, tuple]]):
-        """Run N statements in ONE Turso HTTP pipeline call. Returns [(rows, last_insert_id), ...]."""
+    def _run_turso_batch(self, queries: list[tuple[str, tuple]], affected: list | None = None):
+        """Run N statements in ONE Turso HTTP pipeline call. Returns [(rows, last_insert_id), ...].
+        If `affected` is a list, each statement's changed-row count is appended to it."""
         http_url = self._url.replace("libsql://", "https://")
         if not http_url.startswith("http"):
             http_url = "https://" + http_url
@@ -508,6 +509,8 @@ class Database:
                 dict(zip(cols, [self._coerce_hrana_value(v) for v in row]))
                 for row in result.get("rows", [])
             ]
+            if affected is not None:
+                affected.append(int(result.get("affected_row_count") or 0))
             last_id = result.get("last_insert_rowid")
             if last_id is not None and str(last_id).isdigit():
                 last_id = int(last_id)
@@ -549,6 +552,19 @@ class Database:
         def _run(conn):
             conn.execute(query, params)
             conn.commit()
+        return await asyncio.to_thread(self._run_query, _run)
+
+    async def execute_count(self, query: str, params: tuple = ()) -> int:
+        """Execute a single write and return how many rows it changed. For "only if still in
+        state X" updates: when two requests race, exactly one of them sees 1."""
+        if self._uses_http():
+            counts: list[int] = []
+            await asyncio.to_thread(self._run_turso_batch, [(query, params)], counts)
+            return counts[0] if counts else 0
+        def _run(conn):
+            cursor = conn.execute(query, params)
+            conn.commit()
+            return max(0, cursor.rowcount or 0)
         return await asyncio.to_thread(self._run_query, _run)
 
     async def fetch_one(self, query: str, params: tuple = ()) -> dict | None:

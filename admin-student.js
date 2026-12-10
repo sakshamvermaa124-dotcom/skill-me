@@ -22,6 +22,7 @@ const EMAIL_LABEL = {
   application_confirmation: 'Application received', shortlisted: 'Shortlisted', offer_letter: 'Offer letter',
   weekly_tasks: 'Weekly tasks', certificate_ready: 'Certificate ready', task_approved: 'Task approved',
   task_rejected: 'Task rejected', github_invite_reminder: 'Invite reminder', task_reminder: 'Task reminder',
+  application_rejected: 'Not accepted',
 };
 const PAY_STATE = {
   none: ['No checkout yet', ''], initiated: ['Checkout open', 'info'], pending: ['Payment in progress', 'info'],
@@ -114,7 +115,7 @@ function renderStudentSheet(p) {
       <div class="sh-hero-txt">
         <div class="sh-name">${esc(full)}</div>
         <div class="sh-meta">${s.country && window.geoFlag ? geoFlag(s.country, 14) : ''}${esc(s.country_label || '')}${s.college ? ` · ${esc(s.college)}` : ''}</div>
-        <div class="sh-badges">${statusBadge(s.status)}<span class="sc-tag is-track">${esc(s.domain_label || s.domain || '—')}</span>${s.is_test ? '<span class="sc-tag">🧪 Test</span>' : ''}</div>
+        <div class="sh-badges">${studentStatusBadge(s.status)}<span class="sc-tag is-track">${esc(s.domain_label || s.domain || '—')}</span>${s.is_test ? '<span class="sc-tag">🧪 Test</span>' : ''}</div>
       </div>
     </div>
     <div class="sh-contact">${contact}</div>`;
@@ -244,7 +245,8 @@ function renderStudentSheet(p) {
   const batchId = enr ? Number(enr.batch_id) : 0;
   const actions = [
     st === 'applied' ? `<button class="pill-btn is-accent" onclick="updateStatus(${s.id}, 'shortlisted', this)">⭐ Shortlist</button>` : '',
-    ['applied', 'shortlisted', 'dropped'].includes(st) && !sum.has_paid ? `<button class="pill-btn is-ok" onclick="enrollStudent(${s.id}, ${nameArg}, this)">${st === 'dropped' ? '↺ Re-enroll' : '🎉 Enroll'}</button>` : '',
+    ['applied', 'shortlisted', 'dropped', 'rejected'].includes(st) && !sum.has_paid ? `<button class="pill-btn is-ok" onclick="enrollStudent(${s.id}, ${nameArg}, this)">${st === 'dropped' ? '↺ Re-enroll' : '🎉 Enroll'}</button>` : '',
+    ['applied', 'shortlisted'].includes(st) ? `<button class="pill-btn is-danger" onclick="notAcceptStudent(${s.id}, ${nameArg}, ${jsArg(s.email)}, this)">✋ Not accept</button>` : '',
     // Re-issuing always emails the student again, so an existing certificate is only linked.
     p.certificates.length
       ? `<a class="pill-btn is-violet" href="/certificate.html?cert_id=${encodeURIComponent(p.certificates[0].cert_id)}" target="_blank" rel="noopener">🏅 View certificate</a>`
@@ -254,7 +256,8 @@ function renderStudentSheet(p) {
   const danger = [
     batchId && !p.certificates.length && !sum.is_eligible && ['enrolled', 'completed'].includes(st)
       ? `<button class="pill-btn is-violet" onclick="issueCertificate(${s.id}, ${batchId}, ${nameArg})">🏅 Issue certificate anyway (${sum.weeks_approved}/4 weeks)</button>` : '',
-    st !== 'dropped' ? `<button class="pill-btn is-danger" onclick="dropStudent(${s.id}, ${nameArg}, this)">Drop</button>` : '',
+    // Not accepted is reversed only by enrolling; "Drop" would turn it into a confusing "enrollment closed".
+    !['dropped', 'rejected'].includes(st) ? `<button class="pill-btn is-danger" onclick="dropStudent(${s.id}, ${nameArg}, this)">Drop</button>` : '',
     `<button class="pill-btn is-danger" onclick="deleteStudent(${s.id}, ${nameArg}, ${jsArg(s.email)})">🗑️ Delete forever</button>`,
   ].join('');
 

@@ -871,6 +871,30 @@ class EmailService:
             email_type="shortlisted",
         )
 
+    # 2b. Application not accepted
+    async def send_application_rejected(
+        self,
+        first_name: str,
+        last_name: str,
+        email: str,
+        domain: str,
+        student_id: int | None = None,
+    ) -> bool:
+        html = _render(
+            "application_not_accepted.html",
+            first_name=first_name,
+            last_name=last_name,
+            domain_label=_domain_label(domain),
+        )
+        return await _send_and_log(
+            email,
+            f"{first_name} {last_name}",
+            "An update on your SkillMe application",
+            html,
+            email_type="application_rejected",
+            student_id=student_id,
+        )
+
     # 3. Offer letter / enrollment
     async def send_offer_letter(
         self,

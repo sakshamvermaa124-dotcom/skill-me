@@ -5,6 +5,7 @@
 const EMAIL_TYPE_LABELS = {
   application_confirmation: { label: 'Application',        color: 'var(--info)', bg: 'var(--info-wash)' },
   shortlisted:              { label: 'Shortlisted',         color: 'var(--violet)', bg: 'var(--violet-wash)' },
+  application_rejected:     { label: 'Not accepted',        color: 'var(--danger)', bg: 'var(--danger-wash)' },
   offer_letter:             { label: 'Offer Letter',        color: 'var(--ok)', bg: 'var(--ok-wash)' },
   weekly_tasks:             { label: 'Weekly Tasks',        color: 'var(--warn)', bg: 'var(--warn-wash)'  },
   certificate_ready:        { label: 'Certificate',         color: 'var(--danger)', bg: 'var(--danger-wash)' },
