@@ -414,7 +414,12 @@ class Database:
             # v16: student change requests (services/change_request_service.py). The table itself
             # is in schema.sql; these columns are added to enrollments on existing databases.
             "ALTER TABLE enrollments ADD COLUMN reminders_paused_until TIMESTAMP",
+            # v17: failed emails are resent automatically, at most twice (email_service.retry_failed_emails).
+            "ALTER TABLE email_logs ADD COLUMN auto_resends INTEGER DEFAULT 0",
         ]
+        # Schedule failures from before v17 for their resends too (idempotent; see the function).
+        from services.email_service import auto_resend_backfill_sql
+        migrations.append(auto_resend_backfill_sql())
         return migrations
 
     async def disconnect(self):

@@ -477,6 +477,8 @@ class CertificateService:
                         domain=batch["domain"],
                         cert_id=cert_id,
                         issued_date=issued_on,
+                        student_id=student_id,
+                        batch_id=batch_id,
                     )
                     logger.info(f"Certificate-ready email sent to {student['email']} for {cert_id}")
                 except Exception as email_err:

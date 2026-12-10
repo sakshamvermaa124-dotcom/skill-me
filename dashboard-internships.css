@@ -1,0 +1,359 @@
+/* ============================================================
+   SkillMe dashboard — Internships switcher, "what's next" card, under-review list.
+   Markup: dashboard-internships.js. Uses the dashboard.css tokens only.
+   ============================================================ */
+
+/* ── Track tile: a monogram tinted per track (--ix-h = hue) ── */
+.ix-tile {
+  --ix-h: 220;
+  flex-shrink: 0;
+  width: 36px; height: 36px;
+  display: inline-grid; place-items: center;
+  border-radius: 10px;
+  background: hsl(var(--ix-h) 85% 95%);
+  color: hsl(var(--ix-h) 55% 34%);
+  box-shadow: inset 0 0 0 1px hsl(var(--ix-h) 60% 85%);
+  font: 700 0.78rem/1 var(--font-ui);
+  letter-spacing: -0.01em;
+}
+.ix-tile--sm { width: 24px; height: 24px; border-radius: 7px; font-size: 0.62rem; }
+.ix-tile--lg { width: 44px; height: 44px; border-radius: 12px; font-size: 0.9rem; }
+[data-theme="dark"] .ix-tile {
+  background: hsl(var(--ix-h) 45% 17%);
+  color: hsl(var(--ix-h) 85% 76%);
+  box-shadow: inset 0 0 0 1px hsl(var(--ix-h) 50% 28%);
+}
+
+/* ── Status pill + dot ── */
+.ix-pill {
+  flex-shrink: 0;
+  display: inline-flex; align-items: center;
+  height: 20px; padding: 0 8px;
+  border-radius: 999px;
+  font: 600 0.66rem/1 var(--font-ui);
+  letter-spacing: 0.01em;
+  border: 1px solid transparent;
+}
+.ix-pill.is-accent { background: var(--accent-wash); color: var(--accent-text); border-color: var(--accent-border); }
+.ix-pill.is-ok     { background: var(--ok-wash); color: var(--ok); border-color: var(--ok-border); }
+.ix-pill.is-info   { background: var(--info-wash); color: var(--info); border-color: var(--info-border); }
+.ix-pill.is-muted  { background: var(--surface-2); color: var(--text-faint); border-color: var(--border); }
+
+.ix-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: var(--text-faint); }
+.ix-dot.is-accent { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+.ix-dot.is-ok     { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-wash); }
+.ix-dot.is-info   { background: var(--info); box-shadow: 0 0 0 3px var(--info-wash); }
+
+/* "Needs attention elsewhere" (another internship's credentials are ready) */
+.ix-attn {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--cta); margin-right: 6px; vertical-align: 1px;
+}
+.ix-attn--corner {
+  position: absolute; top: 6px; right: 6px; margin: 0;
+  box-shadow: 0 0 0 2px var(--surface-1);
+}
+
+/* 4 weekly milestones */
+.ix-segs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; margin-top: 8px; }
+.ix-segs i { height: 3px; border-radius: 3px; background: var(--track); }
+.ix-segs i.on { background: var(--ok); }
+
+/* ══ Sidebar switcher ═══════════════════════════════════════ */
+.ix-switcher { margin: -10px 0 18px; }
+.ix-eyebrow {
+  padding: 0 4px 6px;
+  font: 500 0.64rem/1 var(--font-mono, ui-monospace);
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text-faint);
+}
+.ix-trigger {
+  position: relative;
+  width: 100%;
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 8px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-strong);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.ix-trigger:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.ix-trigger[aria-expanded="true"] { border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--accent-wash); }
+.ix-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ix-trigger-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ix-trigger-name {
+  font: 600 0.86rem/1.15 var(--font-ui); letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ix-trigger-sub {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 500 0.72rem/1 var(--font-ui); color: var(--text-muted);
+}
+.ix-trigger-icon { color: var(--text-faint); display: inline-flex; }
+
+/* Tablet rail: the tile alone */
+@media (max-width: 1099px) and (min-width: 768px) {
+  .ix-switcher { margin: -6px 0 14px; width: 100%; display: flex; justify-content: center; }
+  .ix-eyebrow, .ix-trigger-text, .ix-trigger-icon { display: none; }
+  .ix-trigger { width: auto; padding: 6px; border-radius: 12px; }
+}
+
+/* ══ Header chip (tablet + phone) ═══════════════════════════ */
+.ix-chip {
+  position: relative;
+  display: none; align-items: center; gap: 8px;
+  max-width: 100%;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-1);
+  color: var(--text-strong);
+  font: 600 0.8rem/1 var(--font-ui);
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.ix-chip:hover { border-color: var(--border-strong); }
+.ix-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ix-chip .ix-tile { border-radius: 999px; }
+.ix-chip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ix-chip-count {
+  min-width: 18px; height: 18px; padding: 0 5px;
+  display: inline-grid; place-items: center;
+  border-radius: 999px; background: var(--surface-2); color: var(--text-muted);
+  font-size: 0.66rem;
+}
+.ix-chip svg { color: var(--text-faint); flex-shrink: 0; }
+.ix-chip .ix-attn--corner { top: -1px; right: -1px; }
+@media (max-width: 1099px) { .ix-chip { display: inline-flex; } }
+/* The chip replaces the plain track label under the greeting */
+.has-ix .mobile-dash-domain { display: none; }
+
+/* ══ Popover (desktop) / bottom sheet (phone) ═══════════════ */
+.ix-backdrop {
+  position: fixed; inset: 0; z-index: 90;
+  background: transparent;
+  transition: background 0.2s ease;
+}
+.ix-menu {
+  position: fixed; z-index: 91;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg), 0 0 0 1px rgba(0,0,0,0.02);
+  opacity: 0; transform: translateY(-4px) scale(0.98);
+  transform-origin: top left;
+  transition: opacity 0.16s ease, transform 0.18s var(--ease, cubic-bezier(0.16,1,0.3,1));
+}
+.ix-menu.is-open { opacity: 1; transform: none; }
+.ix-grab { display: none; }
+
+.ix-menu-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 14px 8px 16px;
+}
+.ix-menu-title {
+  display: inline-flex; align-items: center; gap: 8px;
+  font: 600 0.8rem/1 var(--font-ui); color: var(--text-strong);
+}
+.ix-count {
+  min-width: 20px; height: 20px; padding: 0 6px;
+  display: inline-grid; place-items: center;
+  border-radius: 999px; background: var(--surface-2); color: var(--text-muted);
+  font: 600 0.68rem/1 var(--font-ui);
+}
+.ix-menu-close {
+  width: 30px; height: 30px;
+  display: none; place-items: center;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer;
+}
+.ix-menu-close:hover { background: var(--surface-hover); color: var(--text-strong); }
+
+.ix-list { display: flex; flex-direction: column; gap: 2px; padding: 4px 6px; overflow-y: auto; }
+.ix-item {
+  width: 100%;
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 10px 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-strong);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.ix-item:hover, .ix-item:focus-visible { background: var(--surface-hover); outline: none; }
+.ix-item:focus-visible { border-color: var(--border-strong); }
+.ix-item.is-current { background: var(--surface-2); border-color: var(--border); }
+.ix-item-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ix-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ix-item-name {
+  font: 600 0.88rem/1.2 var(--font-ui); letter-spacing: -0.01em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ix-item-sub { margin-top: 4px; font: 500 0.75rem/1.3 var(--font-ui); color: var(--text-muted); }
+.ix-item-end { align-self: center; display: inline-flex; color: var(--text-faint); }
+.ix-item.is-current .ix-item-end { color: var(--ok); }
+.ix-item:not(.is-current) .ix-item-end { opacity: 0; transform: translateX(-3px); transition: opacity 0.12s, transform 0.12s; }
+.ix-item:not(.is-current):hover .ix-item-end, .ix-item:not(.is-current):focus-visible .ix-item-end { opacity: 1; transform: none; }
+
+.ix-menu-foot { padding: 6px; border-top: 1px solid var(--border); margin-top: 4px; }
+.ix-new {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px;
+  border-radius: 12px;
+  color: var(--text-strong);
+  text-decoration: none;
+  transition: background 0.12s ease;
+}
+.ix-new:hover, .ix-new:focus-visible { background: var(--surface-hover); outline: none; }
+.ix-new-icon {
+  width: 36px; height: 36px; flex-shrink: 0;
+  display: grid; place-items: center;
+  border-radius: 10px;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-muted);
+}
+.ix-new:hover .ix-new-icon { border-color: var(--accent-border); color: var(--accent-text); background: var(--accent-wash); }
+.ix-new-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ix-new-title { font: 600 0.86rem/1.2 var(--font-ui); }
+.ix-new-sub { font: 500 0.72rem/1.35 var(--font-ui); color: var(--text-muted); }
+
+/* Phone: a bottom sheet */
+@media (max-width: 767px) {
+  .ix-backdrop.is-open { background: var(--overlay); }
+  .ix-menu.is-sheet {
+    left: 0 !important; right: 0; bottom: 0; top: auto !important;
+    width: auto !important; max-height: min(78vh, 640px) !important;
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    transform: translateY(24px); transform-origin: bottom center;
+  }
+  .ix-menu.is-sheet.is-open { transform: none; }
+  .ix-menu.is-sheet .ix-grab { display: block; width: 36px; height: 4px; margin: 8px auto 0; border-radius: 4px; background: var(--border-strong); }
+  .ix-menu.is-sheet .ix-menu-close { display: grid; }
+  .ix-menu.is-sheet .ix-menu-title { font-size: 0.95rem; }
+  .ix-menu.is-sheet .ix-item { padding: 12px; }
+  .ix-menu.is-sheet .ix-item-end { opacity: 1; transform: none; }
+}
+
+/* ══ Switch veil ═════════════════════════════════════════════ */
+.ix-veil {
+  position: fixed; inset: 0; z-index: 200;
+  display: grid; place-items: center;
+  background: rgba(128, 128, 128, 0.18);
+  background: color-mix(in srgb, var(--surface-page) 72%, transparent);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  opacity: 0; transition: opacity 0.18s ease;
+}
+.ix-veil.is-in { opacity: 1; }
+.ix-veil-card {
+  display: flex; align-items: center; gap: 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--border); border-radius: 16px;
+  background: var(--surface-1); box-shadow: var(--shadow-lg);
+}
+.ix-veil-kicker { font: 500 0.7rem/1 var(--font-ui); color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.08em; }
+.ix-veil-name { margin-top: 5px; font: 600 0.98rem/1.2 var(--font-ui); color: var(--text-strong); }
+.ix-spinner {
+  width: 18px; height: 18px; margin-left: 6px;
+  border: 2px solid var(--border-strong); border-top-color: var(--accent);
+  border-radius: 50%; animation: ixSpin 0.7s linear infinite;
+}
+@keyframes ixSpin { to { transform: rotate(360deg); } }
+
+/* ══ Home: what's next ═══════════════════════════════════════ */
+.ix-next {
+  position: relative;
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; align-items: center;
+  margin: 18px 0 8px;
+  padding: 26px 28px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl, 22px);
+  background:
+    radial-gradient(120% 140% at 100% 0%, var(--accent-wash), transparent 55%),
+    var(--surface-1);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+.ix-next-kicker {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 600 0.7rem/1 var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ok);
+}
+.ix-next.is-underway .ix-next-kicker { color: var(--accent-text); }
+.ix-next-title {
+  margin-top: 10px;
+  font: 650 clamp(1.2rem, 2vw, 1.45rem)/1.2 var(--font-ui); letter-spacing: -0.02em;
+  color: var(--text-strong);
+}
+.ix-next-text { margin-top: 8px; font-size: 0.9rem; line-height: 1.55; color: var(--text-muted); max-width: 46ch; }
+.ix-next-label { font: 500 0.72rem/1 var(--font-ui); color: var(--text-faint); margin-bottom: 10px; }
+.ix-picks { display: flex; flex-direction: column; gap: 8px; }
+.ix-pick {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface-1);
+  color: var(--text-strong); text-decoration: none;
+  font: 600 0.86rem/1.2 var(--font-ui);
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+.ix-pick-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ix-pick svg { color: var(--text-faint); transition: transform 0.15s ease, color 0.15s ease; }
+.ix-pick:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
+.ix-pick:hover svg { color: var(--accent-text); transform: translateX(2px); }
+.ix-pick:focus-visible, .ix-next-all:focus-visible, .ix-next-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ix-next-all {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-top: 12px;
+  font: 600 0.82rem/1 var(--font-ui); color: var(--text-muted); text-decoration: none;
+}
+.ix-next-all:hover { color: var(--text-strong); }
+
+.ix-next-open {
+  width: 100%;
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border); border-radius: 14px;
+  background: var(--surface-1);
+  color: var(--text-strong); text-align: left; cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.ix-next-open:hover { border-color: var(--border-strong); box-shadow: var(--shadow-sm); }
+.ix-next-open-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ix-next-open-cta {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 12px; border-radius: 10px;
+  background: var(--cta); color: var(--cta-ink);
+  font: 600 0.8rem/1 var(--font-ui);
+}
+@media (max-width: 760px) {
+  .ix-next { grid-template-columns: 1fr; gap: 18px; padding: 22px 20px; }
+}
+
+/* ══ Under-review card: other internships ════════════════════ */
+.ix-unenrolled { margin: 4px 0 18px; text-align: left; }
+.ix-unenrolled-label {
+  padding: 0 2px 8px;
+  font: 500 0.66rem/1 var(--font-mono, ui-monospace); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--text-faint);
+}
+.ix-unenrolled .ix-list {
+  padding: 4px;
+  border: 1px solid var(--border); border-radius: 14px;
+  background: var(--surface-2);
+}
+.ix-unenrolled .ix-item.is-current { background: var(--surface-1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ix-menu, .ix-veil, .ix-pick, .ix-item-end { transition: none; }
+  .ix-menu { transform: none; }
+  .ix-spinner { animation-duration: 2s; }
+}

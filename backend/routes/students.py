@@ -3,6 +3,7 @@ SkillMe — Student API Routes
 Public endpoints for student applications, status checks, and LinkedIn task submissions.
 """
 
+import asyncio
 import logging
 import re
 import time
@@ -11,12 +12,15 @@ from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 from db.database import db
-from middleware.student_auth import require_student
+from middleware.student_auth import assert_owns, require_student
 from services.auth_service import offer_code, offer_ref, offer_ref_valid
 from services.email_service import email_service, _domain_label
 from services.submission_service import submission_service
 from services.urgent_request_service import urgent_request_service
-from services.enrollment_service import enrollment_service
+from services.enrollment_service import (
+    TOTAL_WEEKS, application_stage, credentials_state, enrollment_from_application,
+    enrollment_service, pick_default_application,
+)
 from services.name_change_service import NameChangeError, change_name, name_status
 from services.stipend_service import StipendError, enter_stipend, stipend_status
 from services.doc_dates_service import DocDatesError, change_start_date, doc_dates_status
@@ -121,49 +125,53 @@ class UrgentRequestRequest(BaseModel):
 # Applications (one student row per email + track)
 # ──────────────────────────────────────────────
 
+def _track_of(app: dict) -> str | None:
+    """The track an application is for: its enrollment's (it changes on an approved
+    AWS -> DevOps switch), else the one applied for."""
+    return app.get("e_domain") or app.get("domain")
+
+
+def _app_summary(app: dict) -> dict:
+    """One internship as the dashboard switcher shows it. Says whether credentials are issued,
+    never what they are: certificate IDs and links stay behind the per-internship payment check."""
+    from services.task_service import task_service
+    domain = _track_of(app)
+    return {
+        "student_id": app["id"],
+        "first_name": app["first_name"],
+        "domain": domain,
+        "domain_slug": task_service.normalize_domain_slug(domain or "") if domain else None,
+        "domain_label": _domain_label(domain or ""),
+        "status": app["status"],
+        "enrollment_status": app["e_status"],
+        "created_at": app["created_at"],
+        # under_review | in_progress | completed | closed
+        "stage": application_stage(app),
+        "weeks_done": int(app["e_weeks_done"] or 0),
+        "total_weeks": TOTAL_WEEKS,
+        # issued | ready | locked | None
+        "credentials": credentials_state(app),
+        "start_date": app["e_start_date"],
+    }
+
+
 async def _applications_for_email(email: str) -> list[dict]:
-    """Every application made with this email, newest first, with its enrollment state."""
-    rows = await db.fetch_all(
-        """SELECT id, first_name, domain, status, created_at
-           FROM students WHERE lower(email) = lower(?)
-           ORDER BY created_at DESC, id DESC""",
-        (email.strip(),),
-    )
-    apps = []
-    for row in rows:
-        enrollment = await enrollment_service.get_current_enrollment(row["id"])
-        domain = (enrollment["domain"] if enrollment else None) or row["domain"]
-        apps.append({
-            "student_id": row["id"],
-            "first_name": row["first_name"],
-            "domain": domain,
-            "domain_label": _domain_label(domain or ""),
-            "status": row["status"],
-            "enrollment_status": enrollment["status"] if enrollment else None,
-            "created_at": row["created_at"],
-        })
-    return apps
+    """Every application made with this email, newest first, with its enrollment state.
+    One database query however many internships the person has done."""
+    return await enrollment_service.applications_for_email(email)
 
 
 def _pick_primary(apps: list[dict]) -> dict | None:
-    """The application shown by default: an active internship, else the newest one."""
-    for app in apps:
-        if app["enrollment_status"] and app["enrollment_status"] != "dropped":
-            return app
-    return apps[0] if apps else None
+    """The application the dashboard opens by default (see pick_default_application)."""
+    return pick_default_application(apps)
 
 
 # ──────────────────────────────────────────────
 # Ownership
 # ──────────────────────────────────────────────
 
-async def _assert_owns(me: dict, student_id: int) -> None:
-    """403 unless `student_id` is one of the signed-in person's own application rows."""
-    if int(student_id) == int(me["id"]):
-        return
-    row = await db.fetch_one("SELECT email FROM students WHERE id = ?", (student_id,))
-    if not row or (row["email"] or "").lower() != (me["email"] or "").lower():
-        raise HTTPException(status_code=403, detail="You can only access your own internship.")
+# By email, not by id: see middleware.student_auth.owns_application.
+_assert_owns = assert_owns
 
 
 # ──────────────────────────────────────────────
@@ -181,23 +189,40 @@ async def apply(req: ApplicationRequest, background_tasks: BackgroundTasks):
         req.email = req.email.strip()
         # Compare tracks by their normalized slug so 'Data Science' and 'data-science' (or a
         # case variant) can't create a second application for the same person and track.
+        # Both the track applied for and the enrollment's track count: after an approved
+        # AWS -> DevOps switch, applying for DevOps again would be a duplicate.
         from services.task_service import task_service
         wanted = task_service.normalize_domain_slug(req.domain)
-        same_email = await db.fetch_all(
-            "SELECT id, status, domain FROM students WHERE lower(email) = lower(?)", (req.email,)
-        )
-        existing = next(
-            (r for r in same_email
-             if r["domain"] == req.domain or (r["domain"] and task_service.normalize_domain_slug(r["domain"]) == wanted)),
-            None,
-        )
+        same_email = await enrollment_service.applications_for_email(req.email)
+
+        def _same_track(r: dict) -> bool:
+            return any(
+                d == req.domain or (d and task_service.normalize_domain_slug(d) == wanted)
+                for d in (r["domain"], r["e_domain"])
+            )
+
+        existing = next((r for r in same_email if _same_track(r)), None)
         if existing:
             return {
                 "status": "already_applied",
                 "message": "You've already applied for this track with this email.",
                 "student_id": existing["id"],
                 "current_status": existing["status"],
+                "stage": application_stage(existing),
             }
+
+        # A returning intern: the name belongs to the person, not the application. Every row
+        # with this email carries the same name (name_change_service keeps them in step and
+        # caps changes at 2, then locks the name once a certificate exists), so a new
+        # application inherits it. Otherwise a second application could print a different
+        # name on documents and side-step both the cap and the lock.
+        # name_kept is only a yes/no: this endpoint is public, so echoing the stored name back
+        # would let anyone look up the name behind any email address.
+        name_kept = False
+        if same_email:
+            first, last = same_email[0]["first_name"], same_email[0]["last_name"]
+            name_kept = (first, last) != (req.first_name.strip(), req.last_name.strip())
+            req.first_name, req.last_name = first, last
 
         # The country picked with the phone code; an older cached form that doesn't send one
         # falls back to a guess from the phone number / college, marked as such.
@@ -283,6 +308,10 @@ async def apply(req: ApplicationRequest, background_tasks: BackgroundTasks):
             "status": "applied",
             "message": "Application submitted! If you're shortlisted, you'll hear from us within 48 hours.",
             "student_id": student_id,
+            # True when the email already had an internship and its stored name replaced the typed one.
+            "name_kept": name_kept,
+            # How many internships this email now holds (1 = first-time applicant).
+            "internship_count": len(same_email) + 1,
         }
     except HTTPException:
         raise
@@ -294,10 +323,11 @@ async def apply(req: ApplicationRequest, background_tasks: BackgroundTasks):
 @router.get("/status/{email}", summary="Check application status")
 async def check_status(email: str):
     """Public status lookup for the apply page: every track applied for with this email."""
-    apps = await _applications_for_email(email)
-    if not apps:
+    rows = await _applications_for_email(email)
+    if not rows:
         raise HTTPException(status_code=404, detail="No application found with this email")
-    primary = _pick_primary(apps)
+    apps = [_app_summary(a) for a in rows]
+    primary = _app_summary(_pick_primary(rows))
 
     # Public endpoint: only what the apply page's status view needs, nothing personal.
     return {
@@ -323,7 +353,61 @@ async def my_applications(me: dict = Depends(require_student)):
     """Every track this email has applied for, plus the one the dashboard should open."""
     apps = await _applications_for_email(me["email"])
     primary = _pick_primary(apps)
-    return {"applications": apps, "default_student_id": primary["student_id"] if primary else None}
+    return {
+        "applications": [_app_summary(a) for a in apps],
+        "default_student_id": primary["id"] if primary else None,
+    }
+
+
+@router.get("/dashboard", summary="Everything the dashboard needs, in one request")
+async def my_dashboard(student_id: int | None = None, me: dict = Depends(require_student)):
+    """The signed-in person's internships plus the full progress view of one of them.
+
+    Replaces /applications + /progress/id/{id} + /payments/status/{id}/{batch} (3 requests,
+    ~15 sequential database round trips) with one request: one query for every internship
+    (which also carries the chosen one's own row and enrollment), then the rest in parallel.
+
+    `student_id` picks the internship (the dashboard's switcher, or an email's ?sid= link). It
+    must be one of the person's own, otherwise 403. Without it, the default one opens.
+    """
+    apps = await _applications_for_email(me["email"])
+    if not apps:
+        raise HTTPException(status_code=404, detail="Student not found with this email.")
+    default = _pick_primary(apps)
+    if student_id is None:
+        chosen = default
+    else:
+        chosen = next((a for a in apps if int(a["id"]) == int(student_id)), None)
+        if chosen is None:
+            raise HTTPException(status_code=403, detail="You can only access your own internship.")
+    payload = await _progress_for_student(_student_row(chosen), enrollment_from_application(chosen))
+    payload["applications"] = [_app_summary(a) for a in apps]
+    payload["default_student_id"] = default["id"]
+    return payload
+
+
+@router.get("/apply-profile", summary="Details to pre-fill a returning intern's next application")
+async def apply_profile(me: dict = Depends(require_student)):
+    """What the apply form pre-fills for someone who already has a SkillMe internship, plus the
+    tracks they already hold (so the quiz can mark them). Their own details only."""
+    from services.task_service import task_service
+    apps = await _applications_for_email(me["email"])
+    if not apps:
+        raise HTTPException(status_code=404, detail="Student not found with this email.")
+    latest = apps[0]
+    tracks = {task_service.normalize_domain_slug(t) for a in apps for t in (a["domain"], a["e_domain"]) if t}
+    return {
+        "first_name": latest["first_name"],
+        "last_name": latest["last_name"],
+        "email": latest["email"],
+        "phone": latest.get("phone"),
+        "country": latest.get("country"),
+        "linkedin_url": latest.get("linkedin_url"),
+        "college": latest.get("college"),
+        "year_of_study": latest.get("year_of_study"),
+        "referral_source": latest.get("referral_source"),
+        "tracks": sorted(tracks),
+    }
 
 
 @router.get("/progress/{email}", summary="Get student progress")
@@ -334,8 +418,12 @@ async def get_progress(email: str, me: dict = Depends(require_student)):
     primary = _pick_primary(await _applications_for_email(email))
     if not primary:
         raise HTTPException(status_code=404, detail="Student not found with this email.")
-    student = await db.fetch_one("SELECT * FROM students WHERE id = ?", (primary["student_id"],))
-    return await _progress_for_student(student)
+    return await _progress_for_student(_student_row(primary), enrollment_from_application(primary))
+
+
+def _student_row(app: dict) -> dict:
+    """The plain students row inside an applications_for_email() row (drops the e_* columns)."""
+    return {k: v for k, v in app.items() if not k.startswith("e_")}
 
 
 def _pay_region(student: dict) -> str | None:
@@ -346,36 +434,56 @@ def _pay_region(student: dict) -> str | None:
     return phone_pay_region(student.get("phone"))
 
 
-async def _progress_for_student(student: dict) -> dict:
-    # Everything on the dashboard is scoped to the student's single current enrollment,
-    # so stale rows from an old/dropped enrollment can never leak in.
-    enrollment = await enrollment_service.get_current_enrollment(student["id"])
-    progress: list[dict] = []
-    submissions: list[dict] = []
-    if enrollment:
-        batch_id = enrollment["batch_id"]
-        progress = await db.fetch_all(
-            """SELECT week, issues_completed, score, ? AS domain, ? AS batch_id, ? AS start_date
-               FROM progress
-               WHERE student_id = ? AND batch_id = ?
-               ORDER BY week""",
-            (enrollment["domain"], batch_id, enrollment["start_date"], student["id"], batch_id),
-        )
-        if not progress and enrollment["status"] != "dropped":
-            # No approved work yet — still expose the enrollment so the dashboard can load tasks
-            progress = [{
-                "week": 1, "issues_completed": 0, "score": 0,
-                "domain": enrollment["domain"], "batch_id": batch_id,
-                "start_date": enrollment["start_date"],
-            }]
-        submissions = await db.fetch_all(
-            """SELECT id, week, linkedin_url, status, admin_note, feedback,
-                      submitted_at, reviewed_at, ? AS domain
-               FROM submissions
-               WHERE student_id = ? AND batch_id = ?
-               ORDER BY week ASC""",
-            (enrollment["domain"], student["id"], batch_id),
-        )
+_LOOKUP = object()  # sentinel: "look the enrollment up", distinct from None ("not enrolled")
+
+
+async def _none():
+    return None
+
+
+async def _progress_for_student(student: dict, enrollment=_LOOKUP) -> dict:
+    # Everything on the dashboard is scoped to ONE internship (one students row and its single
+    # current enrollment), so rows from another internship, or an old/dropped enrollment, can
+    # never leak in: every query below filters on this student_id AND this batch_id.
+    if enrollment is _LOOKUP:
+        enrollment = await enrollment_service.get_current_enrollment(student["id"])
+    batch_id = enrollment["batch_id"] if enrollment else None
+
+    async def _work_rows():
+        if not enrollment:
+            return [], [], []
+        # One round trip for all three (a single Turso pipeline call).
+        return await db.fetch_batch([
+            ("""SELECT week, issues_completed, score, ? AS domain, ? AS batch_id, ? AS start_date
+                FROM progress
+                WHERE student_id = ? AND batch_id = ?
+                ORDER BY week""",
+             (enrollment["domain"], batch_id, enrollment["start_date"], student["id"], batch_id)),
+            ("""SELECT id, week, linkedin_url, status, admin_note, feedback,
+                       submitted_at, reviewed_at, ? AS domain
+                FROM submissions
+                WHERE student_id = ? AND batch_id = ?
+                ORDER BY week ASC""",
+             (enrollment["domain"], student["id"], batch_id)),
+            ("SELECT 1 AS paid FROM payments WHERE student_id = ? AND batch_id = ? AND status = 'paid' LIMIT 1",
+             (student["id"], batch_id)),
+        ])
+
+    # Independent reads, run side by side instead of one after another.
+    (progress, submissions, paid_rows), name_st, stipend_st, dates_st, changes_st = await asyncio.gather(
+        _work_rows(),
+        name_status(student["email"]),
+        stipend_status(student["email"]),
+        doc_dates_status(student["id"], batch_id),
+        change_requests.status_for_student(student["id"]) if enrollment else _none(),
+    )
+    if enrollment and not progress and enrollment["status"] != "dropped":
+        # No approved work yet — still expose the enrollment so the dashboard can load tasks
+        progress = [{
+            "week": 1, "issues_completed": 0, "score": 0,
+            "domain": enrollment["domain"], "batch_id": batch_id,
+            "start_date": enrollment["start_date"],
+        }]
 
     primary_domain = student.get("domain") or (enrollment["domain"] if enrollment else "Web Development")
     payment_unlocked = bool(enrollment and enrollment["payment_unlocked_at"])
@@ -391,14 +499,14 @@ async def _progress_for_student(student: dict) -> dict:
             "college": student.get("college"),
             "offer_ref": offer_ref(student["id"]),
             # Whether / how often the name printed on their documents can still be changed.
-            "name_change": await name_status(student["email"]),
+            "name_change": name_st,
             # Top-performer stipend: {eligible, entered, entry}. One seat per person.
-            "stipend": await stipend_status(student["email"]),
+            "stipend": stipend_st,
             # Joining / completion dates on the documents, and the window the student may
             # move the joining date within. None until a certificate is issued.
-            "doc_dates": await doc_dates_status(student["id"], enrollment["batch_id"] if enrollment else None),
+            "doc_dates": dates_st,
             # One-chance requests (later start, withdraw, AWS -> DevOps) and their answers.
-            "change_requests": await change_requests.status_for_student(student["id"]) if enrollment else None,
+            "change_requests": changes_st,
             # 'in' | 'intl' | None — picks the default payment options (cards only abroad).
             "pay_region": _pay_region(student),
             # The one certificate price this student sees and pays ({currency, amount, label}).
@@ -419,6 +527,9 @@ async def _progress_for_student(student: dict) -> dict:
                 len({int(p["week"]) for p in progress if int(p["issues_completed"]) > 0}) / 4 * 100
             )),
             "payment_unlocked": payment_unlocked,
+            # 'paid' | 'unpaid' for THIS internship's credentials. Read in the same request, so
+            # the dashboard needs no separate /payments/status call to decide what to show.
+            "payment_status": "paid" if paid_rows else "unpaid",
             # None (not enrolled yet) | active | completed | dropped — lets the dashboard
             # tell "under review" apart from "no longer active".
             "enrollment_status": enrollment["status"] if enrollment else None,

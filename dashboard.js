@@ -494,13 +494,59 @@ document.addEventListener('keydown', (e) => {
   else if (card.dataset.step === 'form') window.nameCardCancel();
 });
 
-// One email can hold several applications (one per track). The dashboard opens the one
-// picked last time on this device, else the backend's default (an active internship).
-const APP_KEY = 'skillme_student_id';
+// One account (one email) can hold several internships, one students row each. Which one opens:
+//   1. ?sid=<id> in the URL: an email about one internship links straight to it
+//   2. the one picked with the switcher in this tab (sessionStorage, so a fresh visit
+//      starts from the backend's default again instead of an internship finished months ago)
+//   3. the backend's default: an internship in progress, then a finished one, then one under review
+// The server checks the id belongs to the signed-in person; a foreign id falls back to the default.
+const LEGACY_APP_KEY = 'skillme_student_id'; // per-device pick from before; no longer read
+const SID_KEY = 'skillme_sid';
+
+function requestedInternship() {
+  const fromUrl = Number(new URLSearchParams(window.location.search).get('sid'));
+  if (fromUrl > 0) return { sid: fromUrl, fromUrl: true };
+  let saved = 0;
+  try { saved = Number(sessionStorage.getItem(SID_KEY)); } catch (e) { /* storage off */ }
+  return saved > 0 ? { sid: saved, fromUrl: false } : null;
+}
+
+// Drop ?sid= once used, keeping every other parameter (from=…) and the #hash the page acts on.
+function forgetSidParam() {
+  const qs = new URLSearchParams(window.location.search);
+  if (!qs.has('sid')) return;
+  qs.delete('sid');
+  history.replaceState(null, '', window.location.pathname + (qs.toString() ? `?${qs}` : '') + window.location.hash);
+}
+
 async function loadDashboardData(email) {
+  try { localStorage.removeItem(LEGACY_APP_KEY); } catch (e) { /* storage off */ }
+  const want = requestedInternship();
+  // One request: every internship + the full view of one (+ its payment status).
+  const url = sid => `${API}/api/students/dashboard${sid ? `?student_id=${encodeURIComponent(sid)}` : ''}`;
+  let res = await fetch(url(want && want.sid), { headers: authHeaders() });
+  if (res.status === 403 && want) {
+    // Not one of theirs (e.g. a forwarded email link): open their default internship instead.
+    try { sessionStorage.removeItem(SID_KEY); } catch (e) { /* storage off */ }
+    res = await fetch(url(null), { headers: authHeaders() });
+  }
+  if (res.ok) {
+    const data = await res.json();
+    data._applications = data.applications || [];
+    if (want && want.fromUrl && data.student) {
+      try { sessionStorage.setItem(SID_KEY, String(data.student.id)); } catch (e) { /* storage off */ }
+    }
+    forgetSidParam();
+    return data;
+  }
+  if (res.status !== 404) throw Object.assign(new Error('dashboard'), { status: res.status });
+  return loadDashboardDataLegacy(email, want);
+}
+
+// Backend from before /api/students/dashboard existed (the frontend can deploy first).
+async function loadDashboardDataLegacy(email, want) {
   const appsRes = await fetch(`${API}/api/students/applications`, { headers: authHeaders() });
   if (appsRes.status === 404 && email) {
-    // Backend without the multi-track endpoint yet: load the single application by email.
     const res = await fetch(`${API}/api/students/progress/${encodeURIComponent(email)}`, { headers: authHeaders() });
     if (!res.ok) throw Object.assign(new Error('progress'), { status: res.status });
     const data = await res.json();
@@ -510,46 +556,18 @@ async function loadDashboardData(email) {
   if (!appsRes.ok) throw Object.assign(new Error('applications'), { status: appsRes.status });
   const { applications = [], default_student_id } = await appsRes.json();
   if (!applications.length) throw Object.assign(new Error('no applications'), { status: 404 });
-  const saved = Number(localStorage.getItem(APP_KEY));
-  const chosen = applications.some(a => a.student_id === saved) ? saved : default_student_id;
+  const chosen = want && applications.some(a => a.student_id === want.sid) ? want.sid : default_student_id;
   const res = await fetch(`${API}/api/students/progress/id/${chosen}`, { headers: authHeaders() });
   if (!res.ok) throw Object.assign(new Error('progress'), { status: res.status });
   const data = await res.json();
   data._applications = applications;
+  forgetSidParam();
   return data;
 }
 
-// "Internship: [Python ▾]" — only when the student has applied to more than one track.
+// Internship switcher, "next internship" card and the under-review list: dashboard-internships.js
 function renderAppSwitcher(data) {
-  const apps = data._applications || [];
-  document.querySelectorAll('.app-switcher').forEach(el => el.remove());
-  if (apps.length < 2) return;
-  const STATUS = { active: 'active', completed: 'completed', dropped: 'closed' };
-  const build = () => {
-    const wrap = document.createElement('label');
-    wrap.className = 'app-switcher';
-    const text = document.createElement('span');
-    text.textContent = 'Internship';
-    const select = document.createElement('select');
-    apps.forEach(a => {
-      const opt = document.createElement('option');
-      opt.value = a.student_id;
-      const state = a.enrollment_status ? STATUS[a.enrollment_status] || a.enrollment_status : (a.status === 'applied' ? 'under review' : a.status);
-      opt.textContent = `${a.domain_label || a.domain} · ${state}`;
-      opt.selected = data.student && a.student_id === data.student.id;
-      select.append(opt);
-    });
-    select.addEventListener('change', () => {
-      localStorage.setItem(APP_KEY, select.value);
-      window.location.reload();
-    });
-    wrap.append(text, select);
-    return wrap;
-  };
-  const greet = document.querySelector('#dash-header-el .ov-greet');
-  if (greet) greet.append(build());
-  const unenrolledCard = document.querySelector('#unenrolled-view .login-card');
-  if (unenrolledCard) unenrolledCard.insertBefore(build(), unenrolledCard.querySelector('.login-btn'));
+  if (window.SkillMeInternships) window.SkillMeInternships.render(data);
 }
 
 // Signed in but no active internship: under review, or dropped.
@@ -640,7 +658,19 @@ document.addEventListener('DOMContentLoaded', () => {
             _batch_id: 1,
             _email: "test@example.com"
         };
+        // Sample internships for the switcher (preview=paid: this one finished and issued).
+        const paidPreview = urlParams.get('preview') === 'paid';
+        mockData.summary.payment_status = paidPreview ? 'paid' : 'unpaid';
+        mockData._applications = [
+          { student_id: 998, domain_slug: 'genai', domain_label: 'Generative AI', status: 'applied', stage: 'under_review', weeks_done: 0, total_weeks: 4, credentials: null },
+          { student_id: 999, domain_slug: 'web-dev', domain_label: 'Full Stack Engineer', status: 'enrolled', enrollment_status: 'enrolled',
+            stage: paidPreview || completedCount === 4 ? 'completed' : 'in_progress', weeks_done: completedCount, total_weeks: 4,
+            credentials: paidPreview ? 'issued' : completedCount >= 3 ? 'ready' : 'locked' },
+          { student_id: 997, domain_slug: 'python', domain_label: 'Python Engineering', status: 'enrolled', enrollment_status: 'enrolled', stage: 'completed', weeks_done: 4, total_weeks: 4, credentials: 'issued' },
+        ];
+        if (urlParams.get('apps') === '1') mockData._applications = mockData._applications.slice(1, 2); // &apps=1: a single internship
         renderDashboard(mockData);
+        renderAppSwitcher(mockData);
         loginView.style.display = 'none';
         dashView.style.display = 'block';
         dashView.style.opacity = '1';
@@ -1092,6 +1122,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (urlParams.get('preview') === 'paid') return 'paid';
         // Preview uses a mock student the backend doesn't know: show the pay banner without asking.
         if (urlParams.get('preview')) return 'unpaid';
+        // /api/students/dashboard already read this internship's payment in the same request.
+        const known = data.summary && data.summary.payment_status;
+        if (known === 'paid' || known === 'unpaid') return known;
         try {
           const payStatus = await fetch(`${API}/api/payments/status/${student.id}/${data._batch_id}`);
           if (!payStatus.ok) return 'unknown';
@@ -2856,6 +2889,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const verifyData = await verifyRes.json().catch(() => ({}));
             if (verifyRes.ok && verifyData.status === 'success') {
               // 5. Issued: update the page behind, and turn the checkout into the success screen
+              const dd = window._dashData;
+              if (dd && dd.summary) dd.summary.payment_status = 'paid';
+              // The switcher and the "what's next" card reflect the newly issued credentials.
+              const me = dd && (dd._applications || []).find(a => window._dashStudent && a.student_id === window._dashStudent.id);
+              if (me) { me.credentials = 'issued'; me.stage = 'completed'; renderAppSwitcher(dd); }
               const certSection = document.getElementById('cert-section');
               renderCertReady(certSection, window._dashStudent, window._dashData);
               const st = window._dashStudent && window._dashStudent.stipend;
@@ -2923,7 +2961,8 @@ document.addEventListener('DOMContentLoaded', () => {
   window.signOut = function() {
     localStorage.removeItem('token');
     localStorage.removeItem('skillme_email');
-    localStorage.removeItem(APP_KEY);
+    localStorage.removeItem(LEGACY_APP_KEY);
+    try { sessionStorage.removeItem(SID_KEY); } catch (e) { /* storage off */ }
     fetch(`${API}/api/auth/logout`, { method: 'POST' }).catch(() => {});
     window.location.reload();
   };
@@ -3024,6 +3063,8 @@ function showCompletionPopup(student, data, pct) {
     const preview = new URLSearchParams(window.location.search).get('preview');
     if (preview) return preview === 'paid' ? renderPaid() : renderUnpaid();
     if (!s.id || !batchId) return renderUnpaid();
+    if (summary.payment_status === 'paid') return renderPaid();
+    if (summary.payment_status === 'unpaid') return renderUnpaid();
     try {
       const res = await fetch(`${API}/api/payments/status/${s.id}/${batchId}`);
       if (!res.ok) throw new Error('status ' + res.status);

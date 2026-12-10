@@ -53,3 +53,26 @@ async def require_student(
         raise HTTPException(status_code=401, detail="Student account not found.")
 
     return dict(student)
+
+
+async def owns_application(me: dict, student_id) -> bool:
+    """True if `student_id` is one of the signed-in person's own applications.
+
+    A person has one students row per internship, all sharing their email, but the session
+    token names only one of them (the newest at login). Ownership is therefore decided by
+    email, never by comparing ids, or a second internship would lock them out of the first.
+    """
+    try:
+        sid = int(student_id)
+    except (TypeError, ValueError):
+        return False
+    if sid == int(me["id"]):
+        return True
+    row = await db.fetch_one("SELECT email FROM students WHERE id = ?", (sid,))
+    return bool(row) and (row["email"] or "").strip().lower() == (me["email"] or "").strip().lower()
+
+
+async def assert_owns(me: dict, student_id) -> None:
+    """403 unless `student_id` is one of the signed-in person's own applications."""
+    if not await owns_application(me, student_id):
+        raise HTTPException(status_code=403, detail="You can only access your own internship.")

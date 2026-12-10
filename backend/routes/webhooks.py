@@ -183,7 +183,10 @@ async def razorpay_webhook(request: Request, background_tasks: BackgroundTasks):
                     order["student_id"], order["batch_id"], suppress_email=True, via="payment", payment_id=order["id"]
                 )
                 student = await db.fetch_one(
-                    "SELECT first_name, last_name, email, domain FROM students WHERE id = ?", (order["student_id"],)
+                    """SELECT s.first_name, s.last_name, s.email, COALESCE(b.domain, s.domain) AS domain
+                       FROM students s LEFT JOIN batches b ON b.id = ?
+                       WHERE s.id = ?""",
+                    (order["batch_id"], order["student_id"]),
                 )
                 if student:
                     background_tasks.add_task(
@@ -191,6 +194,7 @@ async def razorpay_webhook(request: Request, background_tasks: BackgroundTasks):
                         first_name=student["first_name"], last_name=student["last_name"],
                         email=student["email"], domain=student["domain"] or "web-dev", cert_id=cert["cert_id"],
                         issued_date=cert.get("issued_on"),  # completion date (joining + 1 month)
+                        student_id=order["student_id"], batch_id=order["batch_id"],
                     )
             except ValueError as exc:
                 logger.warning("Webhook paid order %s but certificate not issued: %s", order_id, exc)

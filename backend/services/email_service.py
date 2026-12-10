@@ -35,10 +35,26 @@ _jinja_env = Environment(
 )
 
 
+def dashboard_link(student_id: int | None = None, src: str | None = None, anchor: str | None = None) -> str:
+    """Dashboard URL that opens one specific internship.
+
+    One person can hold several internships under one email (one students row each). `sid`
+    tells the dashboard which one the email is about; it opens it only if it belongs to the
+    signed-in person, so the link can never show anyone else's internship."""
+    params = []
+    if student_id:
+        params.append(f"sid={int(student_id)}")
+    if src:
+        params.append(f"from={src}")
+    url = f"{settings.frontend_url}/dashboard.html" + (f"?{'&'.join(params)}" if params else "")
+    return url + (f"#{anchor}" if anchor else "")
+
+
 def _render(template_name: str, **ctx) -> str:
-    """Render a Jinja2 HTML email template with the given context."""
+    """Render a Jinja2 HTML email template with the given context.
+    Pass student_id=... and the default dashboard button opens that internship."""
     ctx.setdefault("frontend_url", settings.frontend_url)
-    ctx.setdefault("dashboard_url", f"{settings.frontend_url}/dashboard.html")
+    ctx.setdefault("dashboard_url", dashboard_link(ctx.get("student_id")))
     tpl = _jinja_env.get_template(template_name)
     return tpl.render(**ctx)
 
@@ -512,19 +528,23 @@ async def _send_and_log(
 
     try:
         if log_id:
+            # A failure is scheduled for an automatic resend (see retry_failed_emails)
+            resend_at = None if success else _first_auto_resend_at(email_type, error)
             await db.execute(
-                "UPDATE email_logs SET status = ?, message_tag = ?, smtp_account = ?, error_message = ? WHERE id = ?",
-                ("sent" if success else "failed", tag, account, error, log_id),
+                "UPDATE email_logs SET status = ?, message_tag = ?, smtp_account = ?, error_message = ?, "
+                "next_attempt_at = ? WHERE id = ?",
+                ("sent" if success else "failed", tag, account, error, resend_at, log_id),
             )
         else:
             # Pre-log insert failed — fall back to a single post-send insert (no tracking tag)
             await db.insert(
                 """INSERT INTO email_logs
                    (recipient_email, recipient_name, email_type, subject, student_id, batch_id, status, body,
-                    smtp_account, error_message)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    smtp_account, error_message, next_attempt_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (to_email, to_name, email_type, subject, student_id, batch_id,
-                 "sent" if success else "failed", html_body, account, error),
+                 "sent" if success else "failed", html_body, account, error,
+                 None if success else _first_auto_resend_at(email_type, error)),
             )
     except Exception as log_exc:
         logger.warning("Failed to log email to DB: %s", log_exc)
@@ -716,6 +736,168 @@ async def resend_failed_email(log_id: int) -> dict:
         return {"status": "sent" if success else "failed", "error": error}
     finally:
         _resending.discard(log_id)
+
+
+# ── Automatic resend of failed emails ────────────────────────────────────────
+# Emails sent inline (_send_and_log: welcome, certificate, payment, reminders, ...) used to be
+# marked 'failed' once and then left alone until an admin clicked Resend. Now each failure is
+# resent automatically, at most AUTO_RESEND_MAX times, with a wait before each try:
+#   • next_attempt_at holds when the next automatic resend is due; NULL means "no more tries",
+#     so the scan only reads rows that are actually due (idx_email_logs_status).
+#   • auto_resends counts the tries used. It goes up when a row is claimed, before the send,
+#     so a crash mid-send can never lead to more than AUTO_RESEND_MAX resends.
+#   • quota_exhausted doesn't use up a try: the row waits for Brevo's daily reset instead.
+#   • a refused recipient, missing SMTP config and OTP codes (expired by then) are never resent.
+#   • if a later email of the same type already reached this person, the old one isn't resent.
+# Outbox emails that used up their own retries end with next_attempt_at NULL, so they aren't
+# resent again here.
+
+AUTO_RESEND_DELAYS_MINUTES = (15, 60)   # wait before automatic resend 1, 2
+AUTO_RESEND_MAX = len(AUTO_RESEND_DELAYS_MINUTES)
+AUTO_RESEND_BACKFILL_DAYS = 7           # at deploy, failures this recent get scheduled too
+_NO_AUTO_RESEND_TYPES = ("otp_login", "test")
+_NO_AUTO_RESEND_ERRORS = ("recipient_refused", "not_configured")
+_AUTO_RESEND_BATCH = 25
+_auto_resend_lock = asyncio.Lock()
+
+
+def _next_quota_reset(now: datetime) -> datetime:
+    """10 minutes after Brevo's daily quota reset (00:00 UTC)."""
+    return (now + timedelta(days=1)).replace(hour=0, minute=10, second=0, microsecond=0)
+
+
+def _first_auto_resend_at(email_type: str, error: str | None) -> str | None:
+    """When a freshly failed email should get its first automatic resend, or None for never."""
+    if email_type in _NO_AUTO_RESEND_TYPES or (error or "").startswith(_NO_AUTO_RESEND_ERRORS):
+        return None
+    now = datetime.now(timezone.utc)
+    if (error or "").startswith("quota_exhausted"):
+        return _utc_str(_next_quota_reset(now))
+    return _utc_str(now + timedelta(minutes=AUTO_RESEND_DELAYS_MINUTES[0]))
+
+
+def auto_resend_backfill_sql() -> str:
+    """One-off catch-up, run with the startup migrations: failures logged before automatic resend
+    existed get scheduled once. Idempotent: rows it schedules get next_attempt_at, and rows that
+    finish their resends have auto_resends > 0, so neither matches again on the next startup."""
+    types = ", ".join(f"'{t}'" for t in _NO_AUTO_RESEND_TYPES)
+    errors = " AND ".join(f"error_message NOT LIKE '{e}%'" for e in _NO_AUTO_RESEND_ERRORS)
+    return (
+        "UPDATE email_logs SET next_attempt_at = CURRENT_TIMESTAMP "
+        "WHERE status = 'failed' AND next_attempt_at IS NULL "
+        "AND COALESCE(auto_resends, 0) = 0 AND COALESCE(attempts, 0) = 0 "
+        f"AND body IS NOT NULL AND email_type NOT IN ({types}) "
+        f"AND (error_message IS NULL OR ({errors})) "
+        f"AND sent_at >= datetime('now', '-{AUTO_RESEND_BACKFILL_DAYS} days')"
+    )
+
+
+async def _auto_resend_row(db, log_id: int) -> str:
+    """Claim and resend one due failed email. Returns sent | retry | deferred | gave_up |
+    superseded | not_claimed."""
+    import uuid
+    if log_id in _resending:
+        return "not_claimed"  # an admin is resending it by hand right now
+    token = uuid.uuid4().hex
+    now = datetime.now(timezone.utc)
+    now_s = _utc_str(now)
+    # Claiming moves next_attempt_at forward (or to NULL on the last try), so a second server
+    # instance's claim no longer matches. The status stays 'failed' throughout.
+    # (With two tries, the only "next" wait is DELAYS[1] == DELAYS[-1].)
+    await db.execute(
+        "UPDATE email_logs SET claim_token = ?, claimed_at = ?, "
+        "auto_resends = COALESCE(auto_resends, 0) + 1, "
+        "next_attempt_at = CASE WHEN COALESCE(auto_resends, 0) + 1 < ? THEN ? ELSE NULL END "
+        "WHERE id = ? AND status = 'failed' AND next_attempt_at IS NOT NULL AND next_attempt_at <= ? "
+        "AND COALESCE(auto_resends, 0) < ?",
+        (token, now_s, AUTO_RESEND_MAX,
+         _utc_str(now + timedelta(minutes=AUTO_RESEND_DELAYS_MINUTES[-1])),
+         log_id, now_s, AUTO_RESEND_MAX),
+    )
+    row = await db.fetch_one(
+        "SELECT id, recipient_email, recipient_name, email_type, student_id, subject, body, "
+        "auto_resends, next_attempt_at, claim_token FROM email_logs WHERE id = ?", (log_id,))
+    if not row or row.get("claim_token") != token:
+        return "not_claimed"
+
+    if not row.get("body"):
+        await db.execute("UPDATE email_logs SET next_attempt_at = NULL, claim_token = NULL WHERE id = ?",
+                         (log_id,))
+        return "gave_up"
+
+    # Don't resend if the same email (type and subject) already reached this person later, e.g. an
+    # admin re-triggered it. Subject too, so week 3's "task approved" doesn't cancel week 2's.
+    later = await db.fetch_one(
+        "SELECT id FROM email_logs WHERE lower(recipient_email) = lower(?) AND status = 'sent' "
+        "AND email_type = ? AND subject = ? AND id > ? LIMIT 1",
+        (row["recipient_email"], row["email_type"], row["subject"], log_id))
+    if later:
+        await db.execute("UPDATE email_logs SET next_attempt_at = NULL, claim_token = NULL WHERE id = ?",
+                         (log_id,))
+        return "superseded"
+
+    _resending.add(log_id)
+    try:
+        tag = f"log{log_id}"
+        try:
+            success, account, error = await _send_detailed(
+                row["recipient_email"], row["recipient_name"] or "", row["subject"], row["body"], tag)
+        except Exception as exc:  # _send_detailed shouldn't raise; never leave the claim dangling
+            success, account, error = False, None, f"smtp_error: {_err_text(exc)}"
+    finally:
+        _resending.discard(log_id)
+
+    if success:
+        await db.execute(
+            "UPDATE email_logs SET status = 'sent', smtp_account = ?, message_tag = ?, error_message = NULL, "
+            "sent_at = CURRENT_TIMESTAMP, next_attempt_at = NULL, claim_token = NULL WHERE id = ?",
+            (account, tag, log_id),
+        )
+        logger.info("Auto-resend %d/%d of email %s to %s succeeded",
+                    row["auto_resends"], AUTO_RESEND_MAX, log_id, row["recipient_email"])
+        return "sent"
+
+    error = error or "smtp_error: unknown"
+    if error.startswith("quota_exhausted"):
+        # Not the email's fault: give the try back and wait for the daily reset.
+        await db.execute(
+            "UPDATE email_logs SET error_message = ?, next_attempt_at = ?, "
+            "auto_resends = MAX(0, auto_resends - 1), claim_token = NULL WHERE id = ?",
+            (error, _utc_str(_next_quota_reset(now)), log_id),
+        )
+        return "deferred"
+    if error.startswith(_NO_AUTO_RESEND_ERRORS) or row.get("next_attempt_at") is None:
+        await db.execute(
+            "UPDATE email_logs SET error_message = ?, next_attempt_at = NULL, claim_token = NULL WHERE id = ?",
+            (error, log_id))
+        logger.error("Auto-resend: giving up on email %s to %s after %d resend(s): %s",
+                     log_id, row["recipient_email"], row["auto_resends"], error)
+        return "gave_up"
+    await db.execute("UPDATE email_logs SET error_message = ?, claim_token = NULL WHERE id = ?",
+                     (error, log_id))
+    return "retry"
+
+
+async def retry_failed_emails() -> dict:
+    """Resend every failed email whose automatic resend is due. Runs every few minutes."""
+    if _auto_resend_lock.locked():
+        return {"skipped": "already running"}
+    from db.database import db
+    counts = {"sent": 0, "retry": 0, "deferred": 0, "gave_up": 0, "superseded": 0, "not_claimed": 0}
+    async with _auto_resend_lock:
+        try:
+            rows = await db.fetch_all(
+                "SELECT id FROM email_logs WHERE status = 'failed' "
+                "AND next_attempt_at IS NOT NULL AND next_attempt_at <= ? ORDER BY next_attempt_at LIMIT ?",
+                (_utc_str(datetime.now(timezone.utc)), _AUTO_RESEND_BATCH),
+            )
+            for r in rows:
+                counts[await _auto_resend_row(db, r["id"])] += 1
+        except Exception as exc:  # never crash the scheduler; the next tick continues
+            logger.error("Automatic email resend stopped early: %s", exc, exc_info=True)
+    if any(v for k, v in counts.items() if k != "not_claimed"):
+        logger.info("Automatic email resend: %s", counts)
+    return counts
 
 # ── Activation / engagement emails (additive; never used by transactional flows) ──
 
@@ -925,7 +1107,7 @@ class EmailService:
             repo_url=repo_url or "",
             issues_url=issues_url or "",
             github_username=github_username or "",
-            dashboard_url=f"{settings.frontend_url}/dashboard.html",
+            dashboard_url=dashboard_link(student_id),
             offer_query=offer_query,
         )
         return await _send_and_log(
@@ -934,6 +1116,7 @@ class EmailService:
             f"🚀 Your SkillMe Offer Letter — {_domain_label(domain)} Program",
             html,
             email_type="offer_letter",
+            student_id=student_id,
         )
 
     # 5. Certificate ready
@@ -945,7 +1128,12 @@ class EmailService:
         domain: str,
         cert_id: str,
         issued_date: str | None = None,
+        student_id: int | None = None,
+        batch_id: int | None = None,
     ) -> bool:
+        """student_id/batch_id scope the "already sent" check to this one internship. Without
+        them it falls back to (email, type), so a person's second certificate email would be
+        skipped as a duplicate of their first."""
         if not issued_date:
             issued_date = datetime.utcnow().strftime("%d %B %Y")
         _base = "https://skill-me-intern.in"
@@ -962,6 +1150,7 @@ class EmailService:
             certificate_url=certificate_url,
             verify_url=verify_url,
             lor_url=lor_url,
+            student_id=student_id,
         )
         return await _send_and_log(
             email,
@@ -969,6 +1158,8 @@ class EmailService:
             f"🏆 Your Certificate & Letter of Recommendation are Ready — {cert_id}",
             html,
             email_type="certificate_ready",
+            student_id=student_id,
+            batch_id=batch_id,
         )
 
     # One-off: the internship period on a certificate was corrected to exactly one month
@@ -999,7 +1190,7 @@ class EmailService:
             max_long=fmt_long(hi) if hi else "",
             can_edit=bool(dates.get("can_edit")),
             ends_in_future=end > datetime.utcnow().date(),
-            dashboard_url=f"{settings.frontend_url}/dashboard.html?from=dates_email#dates",
+            dashboard_url=dashboard_link(student_id, src="dates_email", anchor="dates"),
             certificate_url=f"{settings.frontend_url}/certificate.html?cert_id={cert_id}",
         )
         return await _send_and_log(
@@ -1063,7 +1254,7 @@ class EmailService:
             last_name=last_name,
             domain_label=_domain_label(domain),
             step=step,
-            cta_url=f"{settings.frontend_url}/dashboard.html?from=cred_email#checkout",
+            cta_url=dashboard_link(student_id, src="cred_email", anchor="checkout"),
             unsubscribe_url=unsubscribe_url(email),
         )
         return await _send_and_log(
@@ -1108,9 +1299,12 @@ class EmailService:
         week: int,
         score: int,
         admin_note: str | None = None,
+        student_id: int | None = None,
+        batch_id: int | None = None,
     ) -> bool:
         html = _render(
             "task_approved.html",
+            student_id=student_id,
             first_name=first_name,
             last_name=last_name,
             domain_label=_domain_label(domain),
@@ -1124,6 +1318,8 @@ class EmailService:
             f"🎉 Week {week} Task Approved!",
             html,
             email_type="task_approved",
+            student_id=student_id,
+            batch_id=batch_id,
         )
 
     # Weekly task rejected — student can fix and resubmit
@@ -1135,9 +1331,12 @@ class EmailService:
         domain: str,
         week: int,
         admin_note: str | None = None,
+        student_id: int | None = None,
+        batch_id: int | None = None,
     ) -> bool:
         html = _render(
             "task_rejected.html",
+            student_id=student_id,
             first_name=first_name,
             last_name=last_name,
             domain_label=_domain_label(domain),
@@ -1150,6 +1349,8 @@ class EmailService:
             f"Week {week} Task Needs Changes — Please Resubmit",
             html,
             email_type="task_rejected",
+            student_id=student_id,
+            batch_id=batch_id,
         )
 
     # Weekly task submitted — automatic per-task feedback (see feedback_service)
@@ -1166,6 +1367,7 @@ class EmailService:
     ) -> bool:
         html = _render(
             "submission_feedback.html",
+            student_id=student_id,
             first_name=first_name,
             last_name=last_name,
             domain_label=_domain_label(domain),
@@ -1190,9 +1392,12 @@ class EmailService:
         email: str,
         domain: str,
         request_type: str,
+        student_id: int | None = None,
+        batch_id: int | None = None,
     ) -> bool:
         html = _render(
             "urgent_request_fulfilled.html",
+            student_id=student_id,
             first_name=first_name,
             last_name=last_name,
             domain_label=_domain_label(domain),
@@ -1204,6 +1409,8 @@ class EmailService:
             "🚀 Your Urgent Request Has Been Fulfilled",
             html,
             email_type="urgent_request_fulfilled",
+            student_id=student_id,
+            batch_id=batch_id,
         )
 
     # Student change request answered (approved or rejected) — the only email in that flow
@@ -1224,6 +1431,7 @@ class EmailService:
         label = LABELS.get(request_type, "a change to your internship")
         html = _render(
             "change_request_decision.html",
+            student_id=student_id,
             first_name=first_name,
             last_name=last_name,
             domain_label=_domain_label(domain),
@@ -1258,6 +1466,7 @@ class EmailService:
     ) -> bool:
         html = _render(
             "task_reminder.html",
+            student_id=student_id,
             first_name=first_name,
             last_name=last_name,
             domain_label=_domain_label(domain),

@@ -128,6 +128,20 @@ async def lifespan(app: FastAPI):
         misfire_grace_time=120,
     )
 
+    # Failed emails — every 5 minutes: resend each failure automatically, at most twice
+    # (15 min after it failed, then 60 min later). See email_service.retry_failed_emails.
+    from services.email_service import retry_failed_emails
+
+    scheduler_service._scheduler.add_job(
+        retry_failed_emails,
+        trigger=IntervalTrigger(minutes=5),
+        id="failed_email_auto_resend",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=300,
+    )
+
     yield
 
     # Shutdown

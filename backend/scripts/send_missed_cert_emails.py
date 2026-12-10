@@ -29,6 +29,8 @@ async def _send_for_row(row: dict) -> bool:
         domain=row["domain"],
         cert_id=row["cert_id"],
         issued_date=row["issued_at"],
+        student_id=row["student_id"],
+        batch_id=row["batch_id"],
     )
     print(f"  -> {'OK' if ok else 'FAILED'}")
     return ok
@@ -47,7 +49,7 @@ async def main():
 
     for cert_id in args.cert_id:
         row = await db.fetch_one(
-            """SELECT cert.cert_id, cert.issued_at, s.first_name, s.last_name, s.email,
+            """SELECT cert.cert_id, cert.issued_at, cert.student_id, cert.batch_id, s.first_name, s.last_name, s.email,
                       COALESCE(b.domain, s.domain) AS domain
                FROM certificates cert
                JOIN students s ON s.id = cert.student_id
@@ -62,7 +64,7 @@ async def main():
 
     for email in args.email:
         row = await db.fetch_one(
-            """SELECT cert.cert_id, cert.issued_at, s.first_name, s.last_name, s.email,
+            """SELECT cert.cert_id, cert.issued_at, cert.student_id, cert.batch_id, s.first_name, s.last_name, s.email,
                       COALESCE(b.domain, s.domain) AS domain
                FROM certificates cert
                JOIN students s ON s.id = cert.student_id

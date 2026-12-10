@@ -145,13 +145,14 @@ class TestEmailServiceDispatch:
         """send_offer_letter should build correct subject and deliver successfully."""
         sent_payloads = []
 
-        async def mock_send_and_log(to_email, to_name, subject, html_content, email_type):
+        async def mock_send_and_log(to_email, to_name, subject, html_content, email_type, student_id=None, batch_id=None):
             sent_payloads.append({
                 "to_email": to_email,
                 "to_name": to_name,
                 "subject": subject,
                 "html_content": html_content,
                 "email_type": email_type,
+                "student_id": student_id,
             })
             return True
 

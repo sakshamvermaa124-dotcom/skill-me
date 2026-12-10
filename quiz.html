@@ -161,6 +161,9 @@
     .domain-card.selected .dc-check svg { opacity: 1; transform: none; }
     .domain-card:focus-visible { outline-offset: 2px; border-radius: var(--r-md); }
     .domain-card.disabled { opacity: 0.55; cursor: not-allowed; }
+    .domain-card.is-held:hover { transform: none; box-shadow: none; border-color: var(--line); }
+    .domain-card .dc-held { position: absolute; top: 10px; right: 10px; padding: 2px 7px; border-radius: 999px; background: var(--ok-wash); border: 1px solid var(--ok-line); color: var(--ok); font-size: 0.64rem; font-weight: 600; letter-spacing: 0.02em; }
+    .domain-card.is-held .dc-check { display: none; }
 
     /* Sticky start bar */
     .start-bar {
@@ -667,6 +670,7 @@ function domainName(id) {
 // Domain selection
 // ──────────────────────────────────────────────────────────────
 function selectDomain(el) {
+  if (el.classList.contains('disabled')) return; // a track this account already holds
   document.querySelectorAll('.domain-card').forEach(c => { c.classList.remove('selected'); c.setAttribute('aria-pressed', 'false'); });
   el.classList.add('selected');
   el.setAttribute('aria-pressed', 'true');
@@ -984,6 +988,9 @@ document.addEventListener('keydown', (e) => {
   const submitted = localStorage.getItem('skillme_application_submitted');
   const urlParams = new URLSearchParams(window.location.search);
   const isRetake = urlParams.get('retake') === '1' || urlParams.get('retake') === 'true';
+  // ?next=1: a returning intern starting another internship from their dashboard. They have
+  // applied before, so without this they'd be bounced to the status page.
+  const isNext = urlParams.get('next') === '1';
 
   // Preselect a domain passed from the landing page (e.g. quiz.html?domain=cyber)
   const DOMAIN_PARAM_ALIASES = { webdev: 'web-dev', datascience: 'data-science', node: 'nodejs', cyber: 'cybersecurity', uiux: 'ui-ux' };
@@ -1001,7 +1008,7 @@ document.addEventListener('keydown', (e) => {
 
   // replace(), not href: these hops must not leave a history entry, or Back bounces
   // the student straight back here.
-  if (isRetake) {
+  if (isRetake || (isNext && !newTrack)) {
     // If explicitly retaking via ?retake=1, clear existing result so user can start fresh
     localStorage.removeItem('skillme_quiz_result');
     resumeProgress();
@@ -1014,12 +1021,51 @@ document.addEventListener('keydown', (e) => {
     return;
   } else if (resumeProgress()) {
     // Mid-quiz refresh: carried on where they left off.
-  } else if (submitted) {
+  } else if (submitted && !isNext) {
     // Already applied and no new track picked: show the status tracker.
     window.location.replace('/apply?view=status');
     return;
   }
+  markHeldTracks();
 })();
+
+// Signed-in interns: grey out the tracks this account already holds, so the next pick is a new
+// one, and greet them by name. Silent on any failure: the server still refuses duplicates.
+function markHeldTracks() {
+  let token = null;
+  try { token = localStorage.getItem('token'); } catch (e) { /* storage off */ }
+  if (!token || !window.SKILLME_API) return;
+  fetch(window.SKILLME_API + '/api/students/apply-profile', { headers: { Authorization: 'Bearer ' + token } })
+    .then(r => (r.ok ? r.json() : null))
+    .then(p => {
+      if (!p || !Array.isArray(p.tracks)) return;
+      p.tracks.forEach(slug => {
+        const card = document.querySelector(`.domain-card[data-domain="${slug}"]`);
+        if (!card) return;
+        if (card.classList.contains('selected')) {
+          card.classList.remove('selected');
+          card.setAttribute('aria-pressed', 'false');
+          selectedDomain = null;
+          document.getElementById('start-btn').disabled = true;
+          const sel = document.getElementById('start-selected');
+          sel.textContent = 'Select a domain to begin';
+          sel.classList.add('is-empty');
+        }
+        card.classList.add('disabled', 'is-held');
+        card.setAttribute('aria-disabled', 'true');
+        card.title = "You've already done this track";
+        const tag = document.createElement('span');
+        tag.className = 'dc-held';
+        tag.textContent = 'Yours';
+        card.appendChild(tag);
+      });
+      const lead = document.querySelector('#screen-welcome .lead');
+      if (lead && p.tracks.length) {
+        lead.textContent = `Welcome back${p.first_name ? ', ' + p.first_name : ''}. Pick your next track: this internship joins your existing account, and the tracks you already have are marked.`;
+      }
+    })
+    .catch(() => {});
+}
 </script>
 </body>
 </html>

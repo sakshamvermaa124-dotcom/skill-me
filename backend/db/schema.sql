@@ -165,9 +165,10 @@ CREATE TABLE IF NOT EXISTS email_logs (
     body            TEXT,           -- rendered HTML, kept so the email can be resent
     smtp_account    TEXT,           -- Brevo login that sent it
     attempts        INTEGER DEFAULT 0,  -- outbox: send attempts so far
-    next_attempt_at TIMESTAMP,      -- outbox: don't retry before this (UTC)
+    next_attempt_at TIMESTAMP,      -- outbox retry / automatic resend: not before this (UTC), NULL = no more tries
     claim_token     TEXT,           -- outbox: which sender owns this row while it is 'pending'
     claimed_at      TIMESTAMP,      -- outbox: when that sender took it
+    auto_resends    INTEGER DEFAULT 0,  -- automatic resends used after a failure (max 2)
     message_tag     TEXT,           -- unique tag sent to Brevo, used to match webhook events back to this row
     delivered_at    TIMESTAMP,
     opened_at       TIMESTAMP,

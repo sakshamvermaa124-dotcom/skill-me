@@ -162,6 +162,8 @@ async def issue_cert(
             domain=cert_data["domain"],
             cert_id=cert_data["cert_id"],
             issued_date=cert_data.get("issued_on", ""),
+            student_id=student_id,
+            batch_id=resolved,
         )
 
     return {

@@ -24,7 +24,7 @@ from services.certificate_service import certificate_service
 from services.enrollment_service import enrollment_service
 from services.email_service import email_service
 from services import payment_service, pricing
-from middleware.student_auth import require_student
+from middleware.student_auth import owns_application, require_student
 
 logger = logging.getLogger("skillme.payments")
 router = APIRouter(prefix="/api/payments", tags=["payments"])
@@ -102,7 +102,9 @@ async def create_order(req: CreateOrderRequest, me: dict = Depends(require_stude
             detail="Payment gateway not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET to .env"
         )
 
-    if me["id"] != req.student_id:
+    # By email, not id: the session names only one of a person's internships, and they must
+    # be able to pay for any of them (e.g. their first one, after applying for a second).
+    if not await owns_application(me, req.student_id):
         raise HTTPException(status_code=403, detail="You can only pay for your own internship.")
 
     # Validate student exists
@@ -294,6 +296,8 @@ async def verify_payment(req: VerifyPaymentRequest, background_tasks: Background
             domain=student["domain"] or "web-dev",
             cert_id=cert_data["cert_id"],
             issued_date=cert_data.get("issued_on"),  # completion date (joining + 1 month)
+            student_id=student_id,
+            batch_id=batch_id,
         )
 
     return {
@@ -307,7 +311,7 @@ async def verify_payment(req: VerifyPaymentRequest, background_tasks: Background
 async def payment_failed(req: PaymentFailedRequest, me: dict = Depends(require_student)):
     """Called by the dashboard when Razorpay reports a failed attempt. Never overrides a paid order."""
     order = await payment_service.get_order(req.razorpay_order_id)
-    if not order or order["student_id"] != me["id"]:
+    if not order or not await owns_application(me, order["student_id"]):
         raise HTTPException(status_code=404, detail="Order not found")
     changed = await payment_service.mark_failed(req.razorpay_order_id, req.code, req.reason)
     return {"status": "recorded" if changed else "ignored"}

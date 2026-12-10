@@ -5,6 +5,7 @@ under a different email (same phone, LinkedIn or full name).
 import pytest
 import routes.admin as admin_routes
 from services import multiple_tries_service as mt
+from services.enrollment_service import application_stage
 from tests.conftest import test_db, seed_student, seed_batch, seed_enrollment
 
 STATUS_URL = "/api/admin/students/{}/status"
@@ -78,6 +79,10 @@ class TestNotAccept:
         r = await client.post(f"/api/admin/students/{sid}/enroll", headers=admin_headers)
         assert r.status_code == 200, r.text
         assert await _status(sid) == "enrolled"
+
+    async def test_not_accepted_shows_as_closed_to_the_student(self):
+        assert application_stage({"status": "rejected", "e_status": None}) == "closed"
+        assert application_stage({"status": "applied", "e_status": None}) == "under_review"
 
     async def test_status_filter_lists_not_accepted(self, client, admin_headers):
         sid = await _applicant("filter@example.com", status="rejected")

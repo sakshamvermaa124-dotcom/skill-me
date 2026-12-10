@@ -882,7 +882,7 @@ async def _notify_task_approved(background_tasks: BackgroundTasks, submission_id
     from services.activation_events import track_approval  # additive, never raises
     await track_approval(submission_id)
     info = await db.fetch_one(
-        """SELECT sub.week, s.first_name, s.last_name, s.email,
+        """SELECT sub.week, sub.student_id, sub.batch_id, s.first_name, s.last_name, s.email,
                   COALESCE(b.domain, s.domain) AS domain
            FROM submissions sub
            JOIN students s ON sub.student_id = s.id
@@ -902,6 +902,8 @@ async def _notify_task_approved(background_tasks: BackgroundTasks, submission_id
         week=info["week"],
         score=SCORE_PER_APPROVAL,
         admin_note=admin_note,
+        student_id=info["student_id"],
+        batch_id=info["batch_id"],
     )
 
 
@@ -924,7 +926,7 @@ async def approve_submission(
 async def _notify_task_rejected(background_tasks: BackgroundTasks, submission_id: int, admin_note: str | None) -> None:
     """Look up the submission's student and queue a 'changes needed, please resubmit' email."""
     info = await db.fetch_one(
-        """SELECT sub.week, s.first_name, s.last_name, s.email,
+        """SELECT sub.week, sub.student_id, sub.batch_id, s.first_name, s.last_name, s.email,
                   COALESCE(b.domain, s.domain) AS domain
            FROM submissions sub
            JOIN students s ON sub.student_id = s.id
@@ -943,6 +945,8 @@ async def _notify_task_rejected(background_tasks: BackgroundTasks, submission_id
         domain=info["domain"],
         week=info["week"],
         admin_note=admin_note,
+        student_id=info["student_id"],
+        batch_id=info["batch_id"],
     )
 
 
@@ -1081,6 +1085,8 @@ async def fulfill_urgent_request(
             email=result["email"],
             domain=result["domain"],
             request_type=result["request_type"],
+            student_id=result.get("student_id"),
+            batch_id=result.get("batch_id"),
         )
     return result
 
