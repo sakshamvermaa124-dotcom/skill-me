@@ -37,18 +37,38 @@ class UrgentRequestService:
         logger.info(f"Student {student_id} filed urgent request {request_id} (type={request_type}) for batch {batch_id}")
         return {"request_id": request_id, "status": "pending"}
 
-    async def list_requests(self, status: str | None = None) -> list[dict]:
+    HISTORY_LIMIT = 200  # decided requests shown at most; the pending queue is always complete
+
+    async def list_requests(self, status: str | None = None, history_limit: int = HISTORY_LIMIT) -> list[dict]:
+        """Pending requests in full; fulfilled/rejected only the newest `history_limit`, so the
+        history view stays one bounded read as it grows. Oldest first, as before."""
         query = """SELECT u.*, s.first_name, s.last_name, s.email,
                           COALESCE(b.domain, s.domain) AS domain
                    FROM urgent_requests u
                    JOIN students s ON u.student_id = s.id
                    LEFT JOIN batches b ON u.batch_id = b.id"""
+        newest = ("SELECT id FROM urgent_requests WHERE {cond} "
+                  "ORDER BY created_at DESC, id DESC LIMIT ?")
         params: tuple = ()
-        if status:
+        if status == "pending":
             query += " WHERE u.status = ?"
             params = (status,)
+        elif status:
+            query += f" WHERE u.id IN ({newest.format(cond='status = ?')})"
+            params = (status, history_limit)
+        else:
+            query += f" WHERE u.status = 'pending' OR u.id IN ({newest.format(cond='status != ?')})"
+            params = ("pending", history_limit)
         query += " ORDER BY u.created_at ASC"
         return await db.fetch_all(query, params)
+
+    async def count_requests(self, status: str | None = None) -> int:
+        """How many requests the list would hold with no cap (same filter as list_requests)."""
+        sql, params = "SELECT COUNT(*) AS n FROM urgent_requests", ()
+        if status:
+            sql, params = sql + " WHERE status = ?", (status,)
+        row = await db.fetch_one(sql, params)
+        return int(row["n"]) if row else 0
 
     async def _resolve(self, request_id: int, status: str, admin_note: str | None) -> dict:
         row = await db.fetch_one("SELECT * FROM urgent_requests WHERE id = ?", (request_id,))

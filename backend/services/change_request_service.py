@@ -289,12 +289,22 @@ def _effect(kind: str, payload: dict, start: date | None) -> str:
     return ""
 
 
-async def list_requests(status: str | None = None) -> list[dict]:
-    where, params = "", ()
+HISTORY_LIMIT = 200  # decided requests shown at most; the open queue is always complete
+
+
+async def list_requests(status: str | None = None, history_limit: int = HISTORY_LIMIT) -> list[dict]:
+    """The open queue (pending/processing) in full; decided requests only the newest
+    `history_limit`, so the history view stays one bounded read as it grows."""
+    newest = ("SELECT id FROM change_requests WHERE {cond} "
+              "ORDER BY created_at DESC, id DESC LIMIT ?")
     if status == "pending":
         where, params = "WHERE c.status IN ('pending', 'processing')", ()
     elif status:
-        where, params = "WHERE c.status = ?", (status,)
+        where, params = f"WHERE c.id IN ({newest.format(cond='status = ?')})", (status, history_limit)
+    else:
+        where = ("WHERE c.status IN ('pending', 'processing') OR c.id IN ("
+                 + newest.format(cond="status NOT IN ('pending', 'processing')") + ")")
+        params = (history_limit,)
     rows = await db.fetch_all(
         f"""SELECT c.*, s.first_name, s.last_name, s.email,
                    COALESCE(b.domain, s.domain) AS domain, b.start_date,
@@ -326,6 +336,17 @@ async def list_requests(status: str | None = None) -> list[dict]:
             "effect": _effect(r["request_type"], p, parse_day(r["start_date"])),
         })
     return out
+
+
+async def count_requests(status: str | None = None) -> int:
+    """How many requests the list would hold with no cap (same filters as list_requests)."""
+    if status == "pending":
+        return await pending_count()
+    sql, params = "SELECT COUNT(*) AS n FROM change_requests", ()
+    if status:
+        sql, params = sql + " WHERE status = ?", (status,)
+    row = await db.fetch_one(sql, params)
+    return int(row["n"]) if row else 0
 
 
 async def pending_count() -> int:

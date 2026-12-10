@@ -11,7 +11,8 @@ Rules:
 - Keyed by a hash of the X-Admin-Key header + path + query: a hit can only go to a caller who
   already got that exact answer with that key, so the cache can't bypass require_admin.
 - Any admin write (POST/PUT/PATCH/DELETE under /api/admin) empties the cache, so the refresh
-  the panel does right after an action always shows the change.
+  the panel does right after an action always shows the change. The exception is _READ_ONLY_POSTS:
+  POSTs that only read (they take a long list of ids in the body), so they keep the cache.
 - Registered inside CORSMiddleware (see main.py), so cached answers still get CORS headers.
 """
 import hashlib
@@ -35,6 +36,9 @@ _RULES = [
 ]
 _MAX_ENTRIES = 500
 _WRITES = {"POST", "PUT", "PATCH", "DELETE"}
+# POSTs that change nothing. Recovery's "who would get a reminder" check used to empty the
+# whole cache (5-min dashboard numbers included) every time someone opened the send dialog.
+_READ_ONLY_POSTS = {"/api/admin/activation/preview"}
 _store: dict[tuple, tuple[float, bytes, dict, str | None]] = {}
 
 
@@ -58,7 +62,7 @@ async def admin_cache_middleware(request: Request, call_next):
     path = request.url.path
     if request.method in _WRITES:
         response = await call_next(request)
-        if path.startswith("/api/admin"):
+        if path.startswith("/api/admin") and not (request.method == "POST" and path in _READ_ONLY_POSTS):
             clear()
         return response
     ttl = _ttl(path) if request.method == "GET" else None

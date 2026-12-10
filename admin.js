@@ -385,6 +385,13 @@ const cardOpen = id => (Number(id) ? ` onclick="openStudent(${Number(id)})"` : '
 function emptyCards(icon, text) {
   return `<div class="sc-empty"><div class="sc-empty-icon">${icon}</div><div>${text}</div></div>`;
 }
+// Decided requests come back as the newest 200 only (the open queue is always complete).
+// When the list was cut, say so above the cards instead of silently showing part of it.
+function showHistoryCap(grid, shown, total) {
+  if (!grid || !shown || !(Number(total) > shown)) return;
+  grid.insertAdjacentHTML('afterbegin',
+    `<div class="sc-capnote">Showing ${shown.toLocaleString('en-IN')} of ${Number(total).toLocaleString('en-IN')}: every open request, and only the newest decided ones.</div>`);
+}
 const LOADING_CARDS = `<div class="sc-skel"></div><div class="sc-skel"></div><div class="sc-skel"></div>`;
 
 // ─── OVERVIEW ───
@@ -1895,13 +1902,16 @@ async function loadUrgentRequests() {
   const grid = document.getElementById('urgent-requests-grid');
   if (!grid) return;
   grid.innerHTML = LOADING_CARDS;
-  const status = document.getElementById('urgent-request-status-filter')?.value || 'pending';
+  // `??`, not `||`: "All" is the empty value, and `|| 'pending'` turned it back into Pending.
+  const status = document.getElementById('urgent-request-status-filter')?.value ?? 'pending';
   try {
     const qs = status ? `?status=${encodeURIComponent(status)}` : '';
     const data = await api(`/api/admin/urgent-requests${qs}`);
     allUrgentRequests = data.requests || [];
     renderUrgentRequests(allUrgentRequests);
-    updateUrgentRequestsBadge(status === 'pending' ? data.count : allUrgentRequests.length);
+    showHistoryCap(grid, allUrgentRequests.length, data.total);
+    // Only the pending view knows the pending count; other views leave the badge to /badges.
+    if (status === 'pending') updateUrgentRequestsBadge(data.count);
   } catch(e) {
     grid.innerHTML = emptyCards('⚠️', esc(e.message));
   }
@@ -1982,6 +1992,7 @@ async function loadChangeRequests() {
   try {
     const data = await api(`/api/admin/change-requests?status=${encodeURIComponent(status)}`);
     renderChangeRequests(data.requests || []);
+    showHistoryCap(grid, (data.requests || []).length, data.total);
     setNavBadge('change-requests-badge', data.pending || 0);
   } catch (e) {
     grid.innerHTML = emptyCards('⚠️', esc(e.message));

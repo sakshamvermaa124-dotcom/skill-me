@@ -1036,6 +1036,7 @@ tr.an-click:hover td { background: var(--surface-2); }
 .sc-when { font-size: 0.74rem; color: var(--text-3); }
 .sc-when.is-late { color: var(--warn); font-weight: 600; }
 .sc-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+.sc-capnote { grid-column: 1 / -1; font-size: 0.78rem; color: var(--text-3); padding: 2px 2px 0; }
 .sc-empty { grid-column: 1 / -1; text-align: center; padding: 48px 20px; color: var(--text-3); font-size: 0.9rem; border: 1px dashed var(--line-strong); border-radius: var(--soft-r); background: var(--surface); }
 .sc-empty-icon { font-size: 2.2rem; margin-bottom: 8px; }
 .sc-skel, .sh-skel {

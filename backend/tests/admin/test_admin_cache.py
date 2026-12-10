@@ -69,3 +69,16 @@ async def test_cached_answer_still_gets_cors_headers(client):
 async def test_other_admin_endpoints_are_not_cached(client):
     await client.get("/api/admin/students", headers=ADMIN)
     assert admin_cache._store == {}
+
+
+@pytest.mark.asyncio
+async def test_read_only_preview_post_keeps_the_cache(client):
+    """Recovery's "who would get a reminder" check is a POST that only reads; opening that
+    dialog must not throw away the 5-minute dashboard numbers. A real write still clears."""
+    await client.get("/api/admin/stats", headers=ADMIN)
+    assert admin_cache._store
+    r = await client.post("/api/admin/activation/preview", headers=ADMIN, json={"student_ids": [1]})
+    assert r.status_code == 200
+    assert admin_cache._store
+    await client.post("/api/admin/activation/run", headers=ADMIN, json={})
+    assert admin_cache._store == {}

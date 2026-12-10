@@ -1265,10 +1265,15 @@ async def get_bulk_job(job_id: str, _: str = Depends(require_admin)):
 
 @router.get("/change-requests", summary="List student change requests")
 async def list_change_requests(status: str | None = "pending", _: str = Depends(require_admin)):
-    """status: pending (default) | approved | rejected | '' for all."""
+    """status: pending (default) | approved | rejected | '' for all.
+    Open requests are always listed in full; decided ones only the newest 200 (`total` has the
+    real number, so the panel can say "newest 200 of N")."""
     from services import change_request_service as cr
     rows = await cr.list_requests(status or None)
-    return {"count": len(rows), "requests": rows, "pending": await cr.pending_count()}
+    pending = await cr.pending_count()
+    total = pending if status == "pending" else await cr.count_requests(status or None)
+    return {"count": len(rows), "requests": rows, "pending": pending, "total": total,
+            "history_limit": cr.HISTORY_LIMIT}
 
 
 async def _email_change_decision(background_tasks: BackgroundTasks | None, result: dict) -> None:
@@ -1328,9 +1333,13 @@ async def reject_change_request(
 
 @router.get("/urgent-requests", summary="List urgent processing requests")
 async def list_urgent_requests(status: str | None = None, _: str = Depends(require_admin)):
-    """List urgent requests, optionally filtered by status (pending | fulfilled | rejected)."""
+    """List urgent requests, optionally filtered by status (pending | fulfilled | rejected).
+    Pending ones are always listed in full; decided ones only the newest 200 (`total` has the
+    real number, so the panel can say "newest 200 of N")."""
     requests = await urgent_request_service.list_requests(status=status)
-    return {"count": len(requests), "requests": requests}
+    total = len(requests) if status == "pending" else await urgent_request_service.count_requests(status)
+    return {"count": len(requests), "requests": requests, "total": total,
+            "history_limit": urgent_request_service.HISTORY_LIMIT}
 
 
 @router.post("/urgent-requests/{request_id}/fulfill", summary="Fulfill an urgent request")
@@ -2050,39 +2059,59 @@ async def list_payments(
     limit: int = 25,
     _: str = Depends(require_admin),
 ):
-    """Order-level view. 'abandoned' is derived (see DEFINITIONS); 'test' lists flagged test transactions."""
-    from datetime import datetime, timedelta
-    rows = await db.fetch_all(
-        """SELECT p.id, p.student_id, p.razorpay_order_id, p.razorpay_payment_id, p.amount, p.status,
-                  COALESCE(p.currency, 'INR') AS currency, COALESCE(p.amount_inr, p.amount) AS amount_inr,
-                  COALESCE(p.is_test, 0) AS is_test, p.created_at, p.initiated_at, p.completed_at, p.updated_at,
-                  p.failure_code, p.failure_reason, p.discount_code, p.confirmed_via,
-                  s.first_name || ' ' || s.last_name AS student_name, s.email, s.domain
-           FROM payments p LEFT JOIN students s ON s.id = p.student_id ORDER BY p.id DESC"""
-    )
-    now = datetime.utcnow()
-    out = []
-    for r in rows:
-        shown = r["status"]
-        if r["status"] in ("created", "pending"):
-            started = analytics_service.parse_ts(r["initiated_at"] or r["created_at"])
-            limit_age = timedelta(hours=analytics_service.PENDING_ABANDON_HOURS) if r["status"] == "pending" \
-                else timedelta(minutes=analytics_service.FIRST_STEP_ABANDON_MIN)
-            if started and now - started > limit_age:
-                shown = "abandoned"
-        r["lifecycle"] = shown
-        r["legacy"] = not r["initiated_at"]
-        r["paid_at"] = (r["completed_at"] or r["updated_at"]) if r["status"] == "paid" else None
-        out.append(r)
-    if status == "test":
-        out = [r for r in out if r["is_test"]]
-    elif status:
-        out = [r for r in out if r["lifecycle"] == status and not r["is_test"]]
-    if q and q.strip():
-        n = q.strip().lower()
-        out = [r for r in out if n in f"{r['student_name']} {r['email']} {r['razorpay_order_id']} {r['razorpay_payment_id']}".lower()]
-    total = len(out)
+    """Order-level view. 'abandoned' is derived (see DEFINITIONS); 'test' lists flagged test transactions.
+    Filters, search and paging run in SQL: this used to load every payment ever made (and its
+    student) on each page flip, filter and search, then slice 15 of them in Python."""
     limit = max(1, min(limit, 100))
     page = max(1, page)
-    return {"payments": out[(page - 1) * limit: page * limit], "total": total, "page": page,
+    conditions: list[str] = []
+    params: list = []
+    if status == "test":
+        conditions.append("COALESCE(p.is_test, 0) != 0")
+    elif status:
+        conditions.append(f"({_PAYMENT_LIFECYCLE_SQL}) = ? AND COALESCE(p.is_test, 0) = 0")
+        params.append(status)
+    needs_student = bool(q and q.strip())
+    if needs_student:
+        conditions.append(f"LOWER({_PAYMENT_SEARCH_TEXT_SQL}) LIKE ? ESCAPE '\\'")
+        params.append(f"%{_like_escape(q.strip().lower())}%")
+    where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+    count_join = "LEFT JOIN students s ON s.id = p.student_id" if needs_student else ""
+
+    rows, count_rows = await db.fetch_batch([(
+        f"""SELECT p.id, p.student_id, p.razorpay_order_id, p.razorpay_payment_id, p.amount, p.status,
+                   COALESCE(p.currency, 'INR') AS currency, COALESCE(p.amount_inr, p.amount) AS amount_inr,
+                   COALESCE(p.is_test, 0) AS is_test, p.created_at, p.initiated_at, p.completed_at, p.updated_at,
+                   p.failure_code, p.failure_reason, p.discount_code, p.confirmed_via,
+                   s.first_name || ' ' || s.last_name AS student_name, s.email, s.domain,
+                   {_PAYMENT_LIFECYCLE_SQL} AS lifecycle
+            FROM payments p LEFT JOIN students s ON s.id = p.student_id
+            {where}
+            ORDER BY p.id DESC LIMIT ? OFFSET ?""",
+        (*params, limit, (page - 1) * limit),
+    ), (f"SELECT COUNT(*) AS n FROM payments p {count_join} {where}", tuple(params))])
+    for r in rows:
+        r["legacy"] = not r["initiated_at"]
+        r["paid_at"] = (r["completed_at"] or r["updated_at"]) if r["status"] == "paid" else None
+    total = int((count_rows[0] if count_rows else {}).get("n") or 0)
+    return {"payments": rows, "total": total, "page": page,
             "limit": limit, "total_pages": max(1, -(-total // limit))}
+
+
+# When a checkout started: initiated_at, or created_at on legacy rows (NULL/'' initiated_at).
+_PAYMENT_STARTED_SQL = "datetime(COALESCE(NULLIF(p.initiated_at, ''), p.created_at))"
+# Same rule as analytics_service (DEFINITIONS): an unpaid order past its age limit is 'abandoned'.
+_PAYMENT_LIFECYCLE_SQL = f"""CASE
+    WHEN p.status = 'pending' AND {_PAYMENT_STARTED_SQL}
+         < datetime('now', '-{int(analytics_service.PENDING_ABANDON_HOURS)} hours') THEN 'abandoned'
+    WHEN p.status = 'created' AND {_PAYMENT_STARTED_SQL}
+         < datetime('now', '-{int(analytics_service.FIRST_STEP_ABANDON_MIN)} minutes') THEN 'abandoned'
+    ELSE p.status END"""
+# The text the payments search box matches: name, email, order id and payment id.
+_PAYMENT_SEARCH_TEXT_SQL = ("COALESCE(s.first_name || ' ' || s.last_name, '') || ' ' || COALESCE(s.email, '')"
+                            " || ' ' || COALESCE(p.razorpay_order_id, '') || ' ' || COALESCE(p.razorpay_payment_id, '')")
+
+
+def _like_escape(text: str) -> str:
+    """So a % or _ typed in a search box matches itself instead of acting as a wildcard."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
