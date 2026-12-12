@@ -716,6 +716,13 @@ TRUST = """
 """
 
 ORG = {'@type': 'EducationalOrganization', '@id': f'{SITE}/#organization', 'name': 'SkillMe', 'url': SITE}
+OG_IMAGE = f'{SITE}/assets/og-image.png'
+
+
+def iso_datetime(d):
+    """'2026-12-10' -> '2026-12-10T00:00:00+05:30'. Google wants a full datetime with a timezone
+    for Article datePublished/dateModified; a bare date is flagged as invalid."""
+    return d if 'T' in d else f'{d}T00:00:00+05:30'
 
 
 def breadcrumbs(*items):
@@ -1363,8 +1370,9 @@ def render_guide(g, track):
             'description': g['description'],
             'url': canonical,
             'mainEntityOfPage': canonical,
-            'datePublished': g['published'],
-            'dateModified': g['updated'],
+            'image': OG_IMAGE,
+            'datePublished': iso_datetime(g['published']),
+            'dateModified': iso_datetime(g['updated']),
             'author': ORG,
             'publisher': ORG,
             'about': {'@id': track_url + '#program'},
@@ -1618,8 +1626,9 @@ def render_report():
             'description': REPORT_DESC,
             'url': canonical,
             'mainEntityOfPage': canonical,
-            'datePublished': R.PUBLISHED,
-            'dateModified': R.UPDATED,
+            'image': OG_IMAGE,
+            'datePublished': iso_datetime(R.PUBLISHED),
+            'dateModified': iso_datetime(R.UPDATED),
             'author': ORG,
             'publisher': ORG,
         },
