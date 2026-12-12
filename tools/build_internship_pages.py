@@ -1632,7 +1632,9 @@ def render_report():
                             f'internship searches, click rates, countries, devices and search length, as shares '
                             f'and rates. {T["searches"]} search phrases from {T["countries"]} countries.'),
             'url': canonical,
-            'creator': ORG,
+            # Google's Dataset rules accept only Person or Organization here; the subtype
+            # EducationalOrganization is flagged as "Invalid object type for field creator".
+            'creator': {**ORG, '@type': 'Organization'},
             'license': 'https://creativecommons.org/licenses/by/4.0/',
             'isAccessibleForFree': True,
             'temporalCoverage': f'{R.PERIOD[0]}/{R.PERIOD[1]}',
